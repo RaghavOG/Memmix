@@ -142,6 +142,7 @@ export interface ProviderConfig {
 export interface MemmixConfig {
   version: 1;
   deviceId: string;
+  dashboardUrl?: string;
   storage: StorageDestinationType;
   redactSecrets: boolean;
   maxToolOutputBytes: number;

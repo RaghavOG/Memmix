@@ -17,10 +17,12 @@ export default function LoginPage() {
   const [dbReady, setDbReady] = useState(true);
 
   useEffect(() => {
+    const nextParam = new URLSearchParams(window.location.search).get('next');
+    const safeNext = nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//') ? nextParam : '/dashboard';
     fetch('/api/auth/me')
       .then((r) => r.json())
       .then((d) => {
-        if (d.user) router.replace('/');
+        if (d.user) router.replace(safeNext);
         setGithubEnabled(Boolean(d.githubOAuthEnabled));
         setDbReady(Boolean(d.platformDbConfigured));
       })
@@ -33,6 +35,8 @@ export default function LoginPage() {
     setError(null);
 
     try {
+      const nextParam = new URLSearchParams(window.location.search).get('next');
+      const safeNext = nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//') ? nextParam : '/dashboard';
       const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -41,7 +45,7 @@ export default function LoginPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Authentication failed');
-      router.push('/');
+      router.push(safeNext);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed');

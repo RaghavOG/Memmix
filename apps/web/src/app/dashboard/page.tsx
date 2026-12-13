@@ -1,3 +1,4 @@
+import { redirect } from 'next/navigation';
 import { MemmixDashboard } from '@/components/MemmixDashboard';
 import { getCurrentUser } from '@/lib/auth';
 import { getActiveConnection, getPublicConnectionSummary } from '@/lib/connection';
@@ -6,16 +7,20 @@ import { isPlatformDbConfigured } from '@/lib/db';
 export const dynamic = 'force-dynamic';
 
 export default async function DashboardPage() {
-  const [user, conn] = await Promise.all([
-    getCurrentUser().catch(() => null),
-    getActiveConnection(),
-  ]);
+  const platformDbConfigured = isPlatformDbConfigured();
+  const user = await getCurrentUser().catch(() => null);
+
+  if (platformDbConfigured && !user) {
+    redirect('/login?next=/dashboard');
+  }
+
+  const conn = await getActiveConnection();
   const summary = getPublicConnectionSummary(conn);
   return (
     <MemmixDashboard
       initialConnection={summary}
       initialUser={user}
-      platformDbConfigured={isPlatformDbConfigured()}
+      platformDbConfigured={platformDbConfigured}
       isHosted={Boolean(process.env.VERCEL)}
     />
   );

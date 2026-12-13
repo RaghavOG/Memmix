@@ -84,7 +84,7 @@ export async function GET(req: Request) {
     const { rawToken, expiresAt } = await createSessionForUser(userId, { ipAddress: ip, userAgent: ua });
     await recordAuditLog(userId, 'auth.login', { method: 'github_oauth', login: ghUser.login }, ip);
 
-    const res = NextResponse.redirect(`${origin}/`);
+    const res = NextResponse.redirect(`${origin}/dashboard`);
     res.cookies.delete('memmix_oauth_state');
     res.cookies.set(SESSION_COOKIE, rawToken, {
       httpOnly: true,

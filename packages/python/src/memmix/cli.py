@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+import webbrowser
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -43,6 +44,8 @@ from .storage import (
 from .types import ProviderId
 
 console = Console()
+
+DEFAULT_DASHBOARD_URL = "https://memmix.vercel.app/dashboard"
 
 MEMMIX_CONTACT = {
     "author": "Raghav Singla",
@@ -233,9 +236,11 @@ def init(storage: str | None) -> None:
     )
 
     save_config(config)
+    dash_url = os.environ.get("MEMMIX_DASHBOARD_URL") or config.get("dashboardUrl") or DEFAULT_DASHBOARD_URL
     console.print(f"\n[green]✓[/green] Configuration saved to [cyan]{get_config_path()}[/cyan]")
     console.print(f"[green]✓[/green] Credentials protected with [cyan]{detect_credential_backend()}[/cyan]")
-    console.print("\nRun [bold cyan]memmix-py sync[/bold cyan] to sync your conversations now.")
+    console.print("\n1. Run [bold cyan]memmix-py sync[/bold cyan] to sync your conversations now.")
+    console.print(f"2. Run [bold cyan]memmix-py open[/bold cyan] (or visit [cyan]{dash_url}[/cyan]) to view them in the web dashboard.")
 
 
 @cli.command()
@@ -361,6 +366,8 @@ def _run_sync_impl(full: bool = False, provider: str | None = None, dry_run: boo
         lf.write(f"[{now}] synced={synced} skipped={skipped} errors={len(errors)} storage={storage.name}\n")
 
     console.print(f"[green]✓ Synced {synced} session(s) ({synced_new} new, {synced_updated} updated) to [bold]{storage.name}[/bold][/green]")
+    dash_url = os.environ.get("MEMMIX_DASHBOARD_URL") or config.get("dashboardUrl") or DEFAULT_DASHBOARD_URL
+    console.print(f"[dim]  View in dashboard: {dash_url} (or run `memmix-py open`)[/dim]")
     if errors:
         console.print(f"[yellow]⚠ {len(errors)} session(s) had errors:[/yellow]")
         for e in errors[:10]:
@@ -729,6 +736,40 @@ def handoff_cmd(from_provider, to_provider, session_query, cwd, limit, launch) -
 def continue_cmd(from_provider, to_provider, session_query, cwd, limit, launch) -> None:
     """Alias for `memmix-py handoff`."""
     _run_handoff_impl(from_provider, to_provider, session_query, cwd, limit, launch)
+
+
+def _open_dashboard_impl(url: str | None, local: bool, print_only: bool) -> None:
+    config = load_config() or {}
+    target = (
+        "http://localhost:3456/dashboard"
+        if local
+        else url or os.environ.get("MEMMIX_DASHBOARD_URL") or config.get("dashboardUrl") or DEFAULT_DASHBOARD_URL
+    )
+    console.print(f"\n[bold]Memmix Dashboard:[/bold] [cyan]{target}[/cyan]\n")
+    if print_only:
+        return
+    if webbrowser.open(target):
+        console.print("[dim]Opened in your default browser. Sign in and connect your GitHub / MongoDB / PostgreSQL source.[/dim]")
+    else:
+        console.print("[yellow]Could not auto-open browser. Paste the URL above into your browser.[/yellow]")
+
+
+@cli.command("open")
+@click.option("--url", default=None, help="Custom dashboard URL")
+@click.option("--local", is_flag=True, help="Open http://localhost:3456/dashboard")
+@click.option("--print-only", is_flag=True, help="Print dashboard URL without opening browser")
+def open_cmd(url: str | None, local: bool, print_only: bool) -> None:
+    """Open the Memmix web dashboard in your browser."""
+    _open_dashboard_impl(url, local, print_only)
+
+
+@cli.command("ui")
+@click.option("--url", default=None, help="Custom dashboard URL")
+@click.option("--local", is_flag=True, help="Open http://localhost:3456/dashboard")
+@click.option("--print-only", is_flag=True, help="Print dashboard URL without opening browser")
+def ui_cmd(url: str | None, local: bool, print_only: bool) -> None:
+    """Alias for `memmix-py open`."""
+    _open_dashboard_impl(url, local, print_only)
 
 
 @cli.command("help")

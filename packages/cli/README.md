@@ -86,6 +86,7 @@ memmix handoff --from antigravity --to claude-code --launch
 | `memmix doctor` | Diagnose Node, Git, providers, credentials, and storage connectivity |
 | `memmix export` | Export local chats as Markdown or JSON (`-f md\|json`, `-o <dir>`, `-p provider`) |
 | `memmix handoff` | Copy & continue a chat across providers (alias: `memmix continue`) |
+| `memmix open` | Open the Memmix web dashboard in your browser (aliases: `ui`, `dashboard`) |
 | `memmix contact` | Show maintainer contact details (`--json`) |
 | `memmix help` | Display help for any command |
 

@@ -14,6 +14,7 @@ import {
   type StorageDestinationType,
 } from '@memmix/core';
 import pc from 'picocolors';
+import { resolveDashboardUrl } from './open.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -223,13 +224,15 @@ export async function runInit(opts: { storage?: string }): Promise<void> {
   config.redactSecrets = Boolean(redact);
 
   await saveConfig(config);
+  const dashUrl = await resolveDashboardUrl();
 
   p.outro(
     [
       `${pc.green('✓')} Configuration saved to ${pc.cyan(getConfigPath())}`,
       `${pc.green('✓')} Credentials protected with ${pc.cyan(backendInfo.backend)}`,
       '',
-      `Run ${pc.bold(pc.cyan('memmix sync'))} to sync your conversations now.`,
+      `1. Run ${pc.bold(pc.cyan('memmix sync'))} to sync your conversations now.`,
+      `2. Run ${pc.bold(pc.cyan('memmix open'))} (or visit ${pc.cyan(dashUrl)}) to view them in the web dashboard.`,
     ].join('\n')
   );
 }

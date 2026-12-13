@@ -98,6 +98,14 @@ const COMMANDS = [
     pyExample: 'memmix-py export --format md --out ./backup-md',
   },
   {
+    cmd: 'open',
+    syntax: 'memmix open [--url <url>] [--local] [--print-only]',
+    pySyntax: 'memmix-py open [--url <url>] [--local] [--print-only]',
+    desc: 'Open the Memmix web dashboard in your default browser (aliases: ui, dashboard).',
+    example: 'memmix open',
+    pyExample: 'memmix-py open',
+  },
+  {
     cmd: 'contact',
     syntax: 'memmix contact [--json]',
     pySyntax: 'memmix-py contact [--json]',

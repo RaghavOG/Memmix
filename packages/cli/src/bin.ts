@@ -5,6 +5,7 @@ import { runDoctor } from './commands/doctor.js';
 import { runExport } from './commands/export.js';
 import { runHandoff } from './commands/handoff.js';
 import { runInit } from './commands/init.js';
+import { runOpen } from './commands/open.js';
 import { runProviders } from './commands/providers.js';
 import { runScan } from './commands/scan.js';
 import { runStatus } from './commands/status.js';
@@ -16,7 +17,7 @@ const program = new Command();
 program
   .name('memmix')
   .description('Memmix — Collect, redact, and sync AI coding conversations across devices to your own storage.')
-  .version('0.1.1');
+  .version('0.1.2');
 
 program
   .command('init')
@@ -79,6 +80,16 @@ program
   .option('-l, --limit <n>', 'Max recent messages to include', '80')
   .option('--launch', 'Immediately launch the target CLI resume command')
   .action(runHandoff);
+
+program
+  .command('open')
+  .alias('ui')
+  .alias('dashboard')
+  .description('Open the Memmix web dashboard in your browser')
+  .option('--url <url>', 'Custom dashboard URL')
+  .option('--local', 'Open http://localhost:3456/dashboard')
+  .option('--print-only', 'Print dashboard URL without opening a browser')
+  .action(runOpen);
 
 program
   .command('contact')

@@ -12,6 +12,7 @@ import {
 } from '@memmix/core';
 import pc from 'picocolors';
 import { buildStorageAdapter } from '../storage-factory.js';
+import { resolveDashboardUrl } from './open.js';
 
 export async function runSync(opts: { full?: boolean; provider?: string; dryRun?: boolean }): Promise<void> {
   const config = await loadConfig();
@@ -134,6 +135,8 @@ export async function runSync(opts: { full?: boolean; provider?: string; dryRun?
       `✓ Synced ${synced} session${synced === 1 ? '' : 's'} (${syncedNew} new, ${syncedUpdated} updated) to ${pc.bold(storage.name)}`
     )
   );
+  const dashUrl = await resolveDashboardUrl();
+  console.log(pc.dim(`  View in dashboard: ${dashUrl} (or run \`memmix open\`)`));
   if (skipped > 0) console.log(pc.dim(`  Skipped ${skipped} empty session(s).`));
   if (errors.length > 0) {
     console.warn(pc.yellow(`⚠ ${errors.length} session(s) had errors:`));

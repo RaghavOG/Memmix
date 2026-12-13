@@ -1,6 +1,6 @@
 {
   "name": "memmix",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Memmix CLI — Collect, redact, and sync AI coding chats from Antigravity, Claude Code, and Codex to your GitHub repo or database.",
   "type": "module",
   "bin": {
