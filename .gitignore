@@ -9,3 +9,8 @@ out/
 .DS_Store
 Thumbs.db
 coverage/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+

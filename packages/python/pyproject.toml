@@ -29,7 +29,6 @@ Repository = "https://github.com/RaghavOG/Memmix"
 Issues = "https://github.com/RaghavOG/Memmix/issues"
 
 [project.scripts]
-memmix = "memmix.cli:main"
 memmix-py = "memmix.cli:main"
 
 [tool.setuptools.packages.find]
