@@ -14,6 +14,7 @@ from typing import Any
 
 import click
 import questionary
+import platform
 from rich.console import Console
 from rich.panel import Panel
 from watchdog.events import FileSystemEventHandler
@@ -30,6 +31,7 @@ from .config import (
     save_sync_state,
 )
 from .credentials import detect_credential_backend, get_secret, set_secret
+from .handoff import list_recent_local_sessions, perform_handoff
 from .providers import detect_all_providers, get_provider_adapter
 from .storage import (
     GitHubStorageAdapter,
@@ -593,6 +595,140 @@ def contact(as_json: bool) -> None:
     console.print(f"Repository: [cyan]{MEMMIX_CONTACT['repository']}[/cyan]")
     console.print(f"Email:      [cyan]{MEMMIX_CONTACT['email']}[/cyan]")
     console.print(f"Issues:     [dim]{MEMMIX_CONTACT['issues']}[/dim]\n")
+
+
+def _copy_to_clipboard(text: str) -> bool:
+    sys_name = platform.system().lower()
+    try:
+        if sys_name == "windows":
+            escaped = text.replace("'", "''")
+            res = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", f"Set-Clipboard -Value '{escaped}'"],
+                capture_output=True,
+            )
+            return res.returncode == 0
+        if sys_name == "darwin":
+            res = subprocess.run(["pbcopy"], input=text.encode("utf-8"), capture_output=True)
+            return res.returncode == 0
+    except Exception:
+        pass
+    return False
+
+
+def _run_handoff_impl(
+    from_provider: str | None,
+    to_provider: str | None,
+    session_query: str | None,
+    cwd: str | None,
+    limit: int,
+    launch: bool,
+) -> None:
+    config = load_config()
+    device_id = (config or {}).get("deviceId") or re.sub(r"[^a-z0-9-_]", "-", socket.gethostname().lower())
+    candidates = list_recent_local_sessions(from_provider, device_id)  # type: ignore[arg-type]
+    if not candidates:
+        raise click.ClickException("No local sessions found to hand off.")
+
+    chosen = None
+    if session_query:
+        q_low = session_query.lower()
+        for c in candidates:
+            if c["externalId"] == session_query or session_query in c["externalId"] or q_low in c["title"].lower():
+                chosen = c
+                break
+        if not chosen:
+            raise click.ClickException(f'No session matched "{session_query}".')
+    else:
+        picked = questionary.select(
+            "Select a conversation to continue in another AI tool:",
+            choices=[
+                questionary.Choice(
+                    title=f"[{c['provider']}] {c['title']} ({c['externalId'][:12]})",
+                    value=c["filePath"],
+                )
+                for c in candidates[:25]
+            ],
+        ).ask()
+        if not picked:
+            raise click.Abort()
+        chosen = next((c for c in candidates if c["filePath"] == picked), None)
+
+    if not chosen:
+        return
+
+    if not to_provider:
+        to_provider = questionary.select(
+            f"Continue this {chosen['provider']} chat inside which tool?",
+            choices=[
+                questionary.Choice(
+                    title="Claude Code (claude --resume)"
+                    if pid == "claude-code"
+                    else "OpenAI Codex (codex resume)"
+                    if pid == "codex"
+                    else "Antigravity (workspace handoff + clipboard)",
+                    value=pid,
+                )
+                for pid in ("claude-code", "codex", "antigravity")
+                if pid != chosen["provider"]
+            ],
+        ).ask()
+        if not to_provider:
+            raise click.Abort()
+
+    adapter = get_provider_adapter(chosen["provider"], config)
+    files = adapter.discover()
+    match = next((f for f in files if f.file_path == chosen["filePath"]), None)
+    if not match:
+        raise click.ClickException("Selected session file no longer exists on disk.")
+
+    account_label = (config or {}).get("providers", {}).get(chosen["provider"], {}).get("accountLabel", "default")
+    bundle = adapter.parse(match, device_id=device_id, account_label=account_label, redact=(config or {}).get("redactSecrets", True))
+    if not bundle:
+        raise click.ClickException("Selected session had no parseable messages.")
+
+    target_cwd = str(Path(cwd or bundle.session.project_path or Path.cwd()).resolve())
+    res = perform_handoff(bundle, to_provider, cwd=target_cwd, max_messages=limit)  # type: ignore[arg-type]
+    copied = _copy_to_clipboard(res.prompt_text)
+
+    console.print(f"\n[green]✓ Cross-provider handoff ready ({res.source_provider} → {res.target_provider})[/green]")
+    console.print(f"  Source Chat:  [dim]{bundle.session.title}[/dim]")
+    console.print(f"  Target File:  [cyan]{res.target_file_path}[/cyan]")
+    console.print(f"  Handoff MD:   [dim]{res.handoff_markdown_path}[/dim]")
+    if copied:
+        console.print("  Clipboard:    [green]continuation prompt copied[/green]")
+    console.print("")
+
+    if res.resume_command:
+        console.print(f"Run this in [cyan]{target_cwd}[/cyan] to continue:")
+        console.print(f"  [bold cyan]{res.resume_command}[/bold cyan]\n")
+        if launch:
+            subprocess.run(res.resume_command, cwd=target_cwd, shell=True)
+    else:
+        console.print("Open Antigravity in that workspace and paste the prompt from your clipboard.\n")
+
+
+@cli.command("handoff")
+@click.option("--from", "from_provider", type=click.Choice(["antigravity", "claude-code", "codex"]), default=None)
+@click.option("--to", "to_provider", type=click.Choice(["antigravity", "claude-code", "codex"]), default=None)
+@click.option("-s", "--session", "session_query", default=None, help="Source session ID or title substring")
+@click.option("--cwd", default=None, help="Working directory for target session")
+@click.option("-l", "--limit", default=80, show_default=True, help="Max recent messages to include")
+@click.option("--launch", is_flag=True, help="Immediately launch the target CLI resume command")
+def handoff_cmd(from_provider, to_provider, session_query, cwd, limit, launch) -> None:
+    """Copy & continue a chat from one AI tool (e.g. Antigravity) inside another (e.g. Claude Code or Codex)."""
+    _run_handoff_impl(from_provider, to_provider, session_query, cwd, limit, launch)
+
+
+@cli.command("continue")
+@click.option("--from", "from_provider", type=click.Choice(["antigravity", "claude-code", "codex"]), default=None)
+@click.option("--to", "to_provider", type=click.Choice(["antigravity", "claude-code", "codex"]), default=None)
+@click.option("-s", "--session", "session_query", default=None, help="Source session ID or title substring")
+@click.option("--cwd", default=None, help="Working directory for target session")
+@click.option("-l", "--limit", default=80, show_default=True, help="Max recent messages to include")
+@click.option("--launch", is_flag=True, help="Immediately launch the target CLI resume command")
+def continue_cmd(from_provider, to_provider, session_query, cwd, limit, launch) -> None:
+    """Alias for `memmix-py handoff`."""
+    _run_handoff_impl(from_provider, to_provider, session_query, cwd, limit, launch)
 
 
 @cli.command("help")

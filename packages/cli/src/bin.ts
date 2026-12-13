@@ -3,6 +3,7 @@ import { runConfig } from './commands/config.js';
 import { runContact } from './commands/contact.js';
 import { runDoctor } from './commands/doctor.js';
 import { runExport } from './commands/export.js';
+import { runHandoff } from './commands/handoff.js';
 import { runInit } from './commands/init.js';
 import { runProviders } from './commands/providers.js';
 import { runScan } from './commands/scan.js';
@@ -66,6 +67,18 @@ program
   .option('-o, --out <dir>', 'Output directory', './memmix-export')
   .option('-p, --provider <provider>', 'Filter to one provider')
   .action(runExport);
+
+program
+  .command('handoff')
+  .alias('continue')
+  .description('Copy & continue a chat from one AI tool (e.g. Antigravity) inside another (e.g. Claude Code or Codex)')
+  .option('--from <provider>', 'Source provider (antigravity, claude-code, codex)')
+  .option('--to <provider>', 'Target provider (claude-code, codex, antigravity)')
+  .option('-s, --session <idOrQuery>', 'Source session ID or title substring')
+  .option('--cwd <dir>', 'Working directory for target session')
+  .option('-l, --limit <n>', 'Max recent messages to include', '80')
+  .option('--launch', 'Immediately launch the target CLI resume command')
+  .action(runHandoff);
 
 program
   .command('contact')

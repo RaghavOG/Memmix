@@ -66,8 +66,21 @@ Open `http://localhost:3456`:
 | `memmix config` | View or update `~/.memmix/config.json` (`--device`, `--account`, `--redact`, `--reset`) |
 | `memmix doctor` | Diagnose Node, Git, providers, credentials, and storage connectivity |
 | `memmix export` | Export local conversations as Markdown or JSON (`--format md\|json --out ./memmix-export`) |
+| `memmix handoff` | Copy & continue a chat from one provider (e.g. Antigravity) inside another (e.g. Claude Code / Codex) |
 | `memmix contact` | Show maintainer GitHub and email contact information |
 | `memmix help` | Display help for any command |
+
+### Cross-Provider Chat Handoff (`handoff` / `continue`)
+
+Started debugging in Antigravity or Gemini and want to continue the exact same thread in Claude Code or OpenAI Codex (or vice versa)?
+
+```bash
+memmix handoff --from antigravity --to claude-code
+# or jump straight into resuming it:
+memmix handoff --session <id-or-title> --to claude-code --launch
+```
+
+`memmix handoff` (alias `memmix continue`) converts the conversation into a valid target session file (`claude --resume <uuid>` for Claude Code, `codex resume <uuid>` for Codex, or `.memmix-handoff.md` + clipboard prompt for Antigravity).
 
 ---
 
