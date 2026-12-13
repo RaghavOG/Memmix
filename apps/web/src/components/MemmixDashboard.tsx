@@ -181,7 +181,7 @@ export function MemmixDashboard({
     <div className="flex h-screen flex-col overflow-hidden bg-[#080a0d] text-slate-100">
       {/* Top Bar */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1f2733] bg-[#0b0e12] px-4 py-2.5">
-        <Link href="/?home=1" title="Memmix Home" className="group flex items-center gap-3">
+        <Link href="/" title="Memmix Home" className="group flex items-center gap-3">
           <div className="flex h-8 w-8 items-center justify-center border border-amber-500/50 bg-amber-500/10 font-mono text-sm font-bold text-amber-400 transition group-hover:border-amber-400 group-hover:bg-amber-500/20">
             M
           </div>

@@ -134,7 +134,7 @@ export function StorageModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0f172a]/35 p-4 backdrop-blur-md">
       <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto border border-[#242c38] bg-[#0f1318] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[#1f2733] px-5 py-4">
           <div>
