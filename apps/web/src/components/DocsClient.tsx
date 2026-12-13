@@ -191,11 +191,13 @@ export function DocsClient() {
       <header className="sticky top-0 z-20 border-b border-[#1f2733] bg-[#0b0e12]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3">
           <div className="flex items-center gap-3">
-            <Link href="/" className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center border border-amber-500/50 bg-amber-500/10 font-mono text-sm font-bold text-amber-400">
+            <Link href="/?home=1" className="group flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center border border-amber-500/50 bg-amber-500/10 font-mono text-sm font-bold text-amber-400 transition group-hover:border-amber-400">
                 M
               </div>
-              <span className="text-sm font-bold tracking-tight">MEMMIX DOCS</span>
+              <span className="text-sm font-bold tracking-tight transition group-hover:text-amber-300">
+                MEMMIX DOCS
+              </span>
             </Link>
             <span className="hidden border border-[#242c38] bg-[#11161d] px-1.5 py-0.5 font-mono text-[10px] text-slate-400 sm:inline-block">
               by Raghav Singla

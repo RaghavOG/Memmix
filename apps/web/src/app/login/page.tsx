@@ -70,15 +70,15 @@ export default function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-[#080a0d] p-4 text-slate-100">
       <div className="w-full max-w-md border border-[#1f2733] bg-[#0b0e12] p-6 shadow-2xl">
         <div className="mb-6 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center border border-amber-500/50 bg-amber-500/10 font-mono text-sm font-bold text-amber-400">
+          <Link href="/?home=1" className="group flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center border border-amber-500/50 bg-amber-500/10 font-mono text-sm font-bold text-amber-400 transition group-hover:border-amber-400">
               M
             </div>
             <div>
-              <h1 className="text-base font-bold tracking-tight">MEMMIX</h1>
-              <p className="text-xs text-slate-500">Encrypted AI chat archive & handoff</p>
+              <h1 className="text-base font-bold tracking-tight transition group-hover:text-amber-300">MEMMIX</h1>
+              <p className="text-xs text-slate-500">Encrypted AI chat archive &amp; handoff</p>
             </div>
-          </div>
+          </Link>
           <Link href="/" className="font-mono text-xs text-slate-400 hover:text-slate-200">
             Dashboard →
           </Link>

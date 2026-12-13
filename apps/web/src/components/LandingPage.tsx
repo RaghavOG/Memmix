@@ -118,8 +118,10 @@ const LANDING_JSON_LD = {
 
 export function LandingPage({
   platformDbConfigured,
+  isSignedIn = false,
 }: {
   platformDbConfigured: boolean;
+  isSignedIn?: boolean;
 }) {
   const [activeTab, setActiveTab] = useState<TabKey>('node');
   const [copiedCmd, setCopiedCmd] = useState(false);
@@ -159,15 +161,15 @@ export function LandingPage({
       {/* Top Navigation */}
       <header className="relative z-10 border-b border-[#1a222d] bg-[#080a0d]/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3.5">
-          <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center border border-amber-500/50 bg-amber-500/10 font-mono text-sm font-bold text-amber-400">
+          <Link href="/" className="group flex items-center gap-3">
+            <div className="flex h-8 w-8 items-center justify-center border border-amber-500/50 bg-amber-500/10 font-mono text-sm font-bold text-amber-400 transition group-hover:border-amber-400">
               M
             </div>
-            <span className="text-sm font-bold tracking-tight">MEMMIX</span>
+            <span className="text-sm font-bold tracking-tight transition group-hover:text-amber-300">MEMMIX</span>
             <span className="hidden border border-[#242c38] bg-[#11161d] px-1.5 py-0.5 font-mono text-[10px] text-slate-400 sm:inline-block">
               by Raghav Singla
             </span>
-          </div>
+          </Link>
 
           <nav className="flex items-center gap-2.5">
             <Link
@@ -192,10 +194,10 @@ export function LandingPage({
               Dashboard
             </Link>
             <Link
-              href={platformDbConfigured ? '/login' : '/dashboard'}
+              href={isSignedIn || !platformDbConfigured ? '/dashboard' : '/login'}
               className="flex items-center gap-1.5 bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-black transition hover:bg-amber-400"
             >
-              <span>{platformDbConfigured ? 'Sign In' : 'Open App'}</span>
+              <span>{isSignedIn ? 'Open Dashboard' : platformDbConfigured ? 'Sign In' : 'Open App'}</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </nav>
@@ -222,10 +224,12 @@ export function LandingPage({
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <Link
-                href={platformDbConfigured ? '/login' : '/dashboard'}
+                href={isSignedIn || !platformDbConfigured ? '/dashboard' : '/login'}
                 className="flex items-center gap-2 bg-amber-500 px-5 py-2.5 text-xs font-semibold text-black transition hover:bg-amber-400"
               >
-                <span>{platformDbConfigured ? 'Sign In & Connect Storage' : 'Launch Dashboard'}</span>
+                <span>
+                  {isSignedIn ? 'Open Dashboard' : platformDbConfigured ? 'Sign In & Connect Storage' : 'Launch Dashboard'}
+                </span>
                 <ArrowRight className="h-4 w-4" />
               </Link>
 
