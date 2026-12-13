@@ -47,9 +47,9 @@ pnpm dev:web
 ```
 
 Open `http://localhost:3456`:
-- **Local Live Mode**: Works out of the box—reads your local Antigravity, Claude Code, and Codex logs.
-- **GitHub Repo Mode**: Connect your private backup repo via a read-only Personal Access Token (stored in an encrypted `httpOnly` cookie).
-- **BYOD Mode (MongoDB / PostgreSQL)**: Connect directly to your own database from the browser session.
+- **Authenticated Accounts + Admin Dashboard (`/admin`)**: Sign in via Email/Password or GitHub OAuth; admins can track total users, active sessions, connector breakdown, and security audit logs.
+- **GitHub / MongoDB / PostgreSQL Connectors**: Saved connectors are encrypted per-record with HKDF-SHA256 + AES-256-GCM.
+- **Local Live Mode**: Preview local Antigravity, Claude Code, and Codex logs directly on localhost.
 
 ---
 
@@ -122,11 +122,21 @@ Each laptop writes only to its own `devices/<device-id>/` and `index/devices/<de
 
 ---
 
-## Publishing the CLI to npm
+## Publishing Packages
 
+### Publish Node CLI (`memmix`) to npm
 ```bash
 pnpm --filter @memmix/core build
 pnpm --filter memmix build
 cd packages/cli
-npm publish --access public
+pnpm publish --no-git-checks --access public
+```
+*(Use `pnpm publish` rather than `npm publish` so `workspace:*` devDependencies are stripped cleanly.)*
+
+### Publish Python CLI (`memmix`) to PyPI
+```bash
+python -m pip install build twine
+cd packages/python
+python -m build
+python -m twine upload dist/*
 ```

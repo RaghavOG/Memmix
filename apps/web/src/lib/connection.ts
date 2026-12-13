@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { cookies } from 'next/headers';
+import { getCurrentUser } from './auth';
+import { getActiveUserConnection } from './user-connections';
 
 export type ConnectionConfig =
   | { mode: 'local' }
@@ -16,10 +18,10 @@ const globalForSecret = globalThis as typeof globalThis & { __memmixCookieKey?: 
 
 function getCookieKey(): Buffer {
   if (!globalForSecret.__memmixCookieKey) {
-    let raw = process.env.MEMMIX_COOKIE_SECRET;
+    let raw = process.env.MEMMIX_COOKIE_SECRET || process.env.MEMMIX_MASTER_KEY;
     if (!raw) {
-      if (process.env.VERCEL) {
-        throw new Error('MEMMIX_COOKIE_SECRET is required when running on Vercel.');
+      if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
+        throw new Error('MEMMIX_COOKIE_SECRET or MEMMIX_MASTER_KEY is required in production.');
       }
       const secretFile = path.join(os.tmpdir(), '.memmix-web-cookie-secret');
       try {
@@ -29,7 +31,7 @@ function getCookieKey(): Buffer {
         try {
           fs.writeFileSync(secretFile, raw, { encoding: 'utf8', mode: 0o600 });
         } catch {
-          // ignore if tmp is read-only
+          // ignore
         }
       }
     }
@@ -43,7 +45,9 @@ export function encryptConnection(conn: ConnectionConfig): string {
   const cipher = crypto.createCipheriv('aes-256-gcm', getCookieKey(), iv);
   const encrypted = Buffer.concat([cipher.update(JSON.stringify(conn), 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
-  return Buffer.from(JSON.stringify({ iv: iv.toString('base64'), tag: tag.toString('base64'), data: encrypted.toString('base64') })).toString('base64url');
+  return Buffer.from(
+    JSON.stringify({ iv: iv.toString('base64'), tag: tag.toString('base64'), data: encrypted.toString('base64') })
+  ).toString('base64url');
 }
 
 export function decryptConnection(token: string): ConnectionConfig | null {
@@ -63,37 +67,19 @@ export function decryptConnection(token: string): ConnectionConfig | null {
 }
 
 export async function getActiveConnection(): Promise<ConnectionConfig> {
+  // 1. Prefer authenticated user's encrypted connector in platform DB
+  const user = await getCurrentUser().catch(() => null);
+  if (user) {
+    const dbConn = await getActiveUserConnection(user.id).catch(() => null);
+    if (dbConn) return dbConn;
+  }
+
+  // 2. Fallback to encrypted httpOnly cookie (useful for local CLI preview)
   const jar = await cookies();
   const raw = jar.get(COOKIE_NAME)?.value;
   if (raw) {
     const parsed = decryptConnection(raw);
     if (parsed) return parsed;
-  }
-
-  // Optional env defaults for single-user self-hosting
-  if (process.env.MEMMIX_MONGODB_URI) {
-    return {
-      mode: 'mongodb',
-      uri: process.env.MEMMIX_MONGODB_URI,
-      database: process.env.MEMMIX_MONGODB_DB || 'memmix',
-      sessionsCollection: 'sessions',
-      messagesCollection: 'messages',
-    };
-  }
-  if (process.env.MEMMIX_POSTGRES_URI) {
-    return {
-      mode: 'postgres',
-      uri: process.env.MEMMIX_POSTGRES_URI,
-      schema: process.env.MEMMIX_POSTGRES_SCHEMA || 'public',
-    };
-  }
-  if (process.env.MEMMIX_GITHUB_REPO) {
-    return {
-      mode: 'github',
-      repo: process.env.MEMMIX_GITHUB_REPO,
-      branch: process.env.MEMMIX_GITHUB_BRANCH || 'main',
-      token: process.env.MEMMIX_GITHUB_TOKEN,
-    };
   }
 
   return { mode: 'local' };

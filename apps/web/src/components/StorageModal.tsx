@@ -1,7 +1,7 @@
 'use client';
 
-import { Check, Database, FolderGit2, HardDrive, Lock, X } from 'lucide-react';
-import { useState } from 'react';
+import { Check, Database, FolderGit2, HardDrive, Lock, Trash2, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 
 export interface PublicConnection {
   mode: 'local' | 'github' | 'mongodb' | 'postgres';
@@ -12,14 +12,23 @@ export interface PublicConnection {
   schema?: string;
 }
 
+interface SavedConnectionItem {
+  id: string;
+  mode: PublicConnection['mode'];
+  label: string;
+  maskedTarget: string;
+  isActive: boolean;
+}
+
 interface StorageModalProps {
   open: boolean;
   current: PublicConnection;
+  isAuthenticated?: boolean;
   onClose: () => void;
   onConnected: (next: PublicConnection) => void;
 }
 
-export function StorageModal({ open, current, onClose, onConnected }: StorageModalProps) {
+export function StorageModal({ open, current, isAuthenticated, onClose, onConnected }: StorageModalProps) {
   const [mode, setMode] = useState<'local' | 'github' | 'mongodb' | 'postgres'>(current.mode);
   const [repo, setRepo] = useState(current.repo || 'RaghavOG/memmix-backup');
   const [branch, setBranch] = useState(current.branch || 'main');
@@ -30,8 +39,41 @@ export function StorageModal({ open, current, onClose, onConnected }: StorageMod
   const [pgSchema, setPgSchema] = useState(current.schema || 'public');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [savedList, setSavedList] = useState<SavedConnectionItem[]>([]);
+
+  useEffect(() => {
+    if (!open || !isAuthenticated) return;
+    fetch('/api/connections')
+      .then((r) => r.json())
+      .then((d) => setSavedList(d.connections || []))
+      .catch(() => undefined);
+  }, [open, isAuthenticated]);
 
   if (!open) return null;
+
+  async function activateSaved(conn: SavedConnectionItem) {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/connections', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ connectionId: conn.id }),
+      });
+      if (!res.ok) throw new Error('Could not switch connector');
+      onConnected({ mode: conn.mode, label: conn.label });
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Switch failed');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function removeSaved(id: string) {
+    await fetch(`/api/connections?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    setSavedList((prev) => prev.filter((c) => c.id !== id));
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -74,12 +116,14 @@ export function StorageModal({ open, current, onClose, onConnected }: StorageMod
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-xl border border-[#242c38] bg-[#0f1318] shadow-2xl">
+      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto border border-[#242c38] bg-[#0f1318] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[#1f2733] px-5 py-4">
           <div>
             <h2 className="text-base font-semibold tracking-tight text-slate-100">Connect Your Storage</h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              Your credentials are encrypted in an <code className="text-amber-400">httpOnly</code> session cookie—never saved on Memmix servers.
+              {isAuthenticated
+                ? 'Saved connectors are encrypted per-record with HKDF + AES-256-GCM.'
+                : 'Credentials are encrypted in an httpOnly browser cookie.'}
             </p>
           </div>
           <button
@@ -92,6 +136,44 @@ export function StorageModal({ open, current, onClose, onConnected }: StorageMod
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 p-5">
+          {savedList.length > 0 && (
+            <div className="space-y-1.5 border border-[#1f2733] bg-[#080a0d] p-3">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
+                Your Encrypted Connectors
+              </div>
+              {savedList.map((c) => (
+                <div
+                  key={c.id}
+                  className="flex items-center justify-between gap-2 border border-[#1a212c] bg-[#0e1319] px-3 py-2 text-xs"
+                >
+                  <button
+                    type="button"
+                    onClick={() => activateSaved(c)}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <div className="flex items-center gap-2 font-medium text-slate-200">
+                      <span>{c.label}</span>
+                      {c.isActive && (
+                        <span className="border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[9px] text-emerald-300">
+                          ACTIVE
+                        </span>
+                      )}
+                    </div>
+                    <div className="truncate font-mono text-[10px] text-slate-500">{c.maskedTarget}</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => removeSaved(c.id)}
+                    title="Delete saved connector"
+                    className="p-1 text-slate-500 hover:text-rose-400"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {[
               { id: 'local', label: 'Local Live', icon: HardDrive },
@@ -223,7 +305,7 @@ export function StorageModal({ open, current, onClose, onConnected }: StorageMod
 
           <div className="flex items-center justify-between border-t border-[#1f2733] pt-4">
             <span className="flex items-center gap-1.5 text-[11px] text-slate-500">
-              <Lock className="h-3.5 w-3.5" /> Zero server persistence
+              <Lock className="h-3.5 w-3.5" /> HKDF + AES-256-GCM encrypted
             </span>
             <div className="flex items-center gap-2">
               <button
@@ -239,7 +321,7 @@ export function StorageModal({ open, current, onClose, onConnected }: StorageMod
                 className="flex items-center gap-1.5 bg-amber-500 px-4 py-1.5 text-xs font-semibold text-black transition hover:bg-amber-400 disabled:opacity-50"
               >
                 <Check className="h-3.5 w-3.5" />
-                {loading ? 'Verifying...' : 'Connect Source'}
+                {loading ? 'Verifying...' : 'Verify & Connect'}
               </button>
             </div>
           </div>

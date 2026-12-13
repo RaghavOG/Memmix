@@ -11,11 +11,16 @@ import {
   GitBranch,
   HardDrive,
   Laptop,
+  LogIn,
+  LogOut,
   RefreshCw,
   Search,
+  Shield,
   Terminal,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { AuthUser } from '@/lib/auth';
 import type { SessionSummary } from '@/lib/data-source';
 import { MessageBlock } from './MessageBlock';
 import { StorageModal, type PublicConnection } from './StorageModal';
@@ -38,7 +43,16 @@ const PROVIDER_META: Record<ProviderId, { label: string; badge: string; bar: str
   },
 };
 
-export function MemmixDashboard({ initialConnection }: { initialConnection: PublicConnection }) {
+export function MemmixDashboard({
+  initialConnection,
+  initialUser,
+  platformDbConfigured,
+}: {
+  initialConnection: PublicConnection;
+  initialUser: AuthUser | null;
+  platformDbConfigured: boolean;
+}) {
+  const [user, setUser] = useState<AuthUser | null>(initialUser);
   const [connection, setConnection] = useState<PublicConnection>(initialConnection);
   const [modalOpen, setModalOpen] = useState(false);
 
@@ -220,6 +234,43 @@ export function MemmixDashboard({ initialConnection }: { initialConnection: Publ
           >
             llm.txt
           </a>
+
+          {user ? (
+            <>
+              {user.role === 'admin' && (
+                <Link
+                  href="/admin"
+                  className="flex items-center gap-1 border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 font-mono text-[11px] text-amber-300 hover:bg-amber-500/20"
+                >
+                  <Shield className="h-3 w-3" />
+                  Admin
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={async () => {
+                  await fetch('/api/auth/logout', { method: 'POST' });
+                  setUser(null);
+                  window.location.href = '/login';
+                }}
+                title={`Signed in as ${user.email || user.githubLogin}`}
+                className="flex items-center gap-1 border border-[#242c38] bg-[#11161d] px-2.5 py-1.5 font-mono text-[11px] text-slate-300 hover:border-rose-500/50"
+              >
+                <LogOut className="h-3 w-3" />
+                <span className="hidden sm:inline">{user.githubLogin || user.name || 'Sign Out'}</span>
+              </button>
+            </>
+          ) : (
+            platformDbConfigured && (
+              <Link
+                href="/login"
+                className="flex items-center gap-1.5 border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 font-mono text-[11px] text-amber-200 hover:bg-amber-500/20"
+              >
+                <LogIn className="h-3 w-3" />
+                Sign In
+              </Link>
+            )
+          )}
 
           <button
             type="button"
@@ -483,6 +534,7 @@ export function MemmixDashboard({ initialConnection }: { initialConnection: Publ
       <StorageModal
         open={modalOpen}
         current={connection}
+        isAuthenticated={Boolean(user)}
         onClose={() => setModalOpen(false)}
         onConnected={(next) => {
           setConnection(next);

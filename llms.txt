@@ -101,21 +101,16 @@ index/devices/<device-id>.json
 
 ---
 
-## Web Dashboard (`apps/web`) Connection Modes
+## Web Dashboard Connection Modes
 
-The Next.js dashboard supports 4 modes via **Connect Your Storage** (credentials stored only in an AES-256-GCM encrypted `httpOnly` cookie `memmix_conn`):
-1. **Local Live**: Reads `~/.gemini/antigravity`, `~/.claude`, `~/.codex` directly on localhost.
-2. **GitHub Repo**: Connects to `owner/repo` using a read-only GitHub PAT.
-3. **MongoDB**: Connects directly to your MongoDB URI (`mongodb+srv://...` or `mongodb://...`), querying `sessions` & `messages`.
-4. **PostgreSQL**: Connects directly to your PostgreSQL / Supabase / Neon URI, querying `memmix_sessions` & `memmix_messages`.
+Sign in to the Memmix Dashboard (Email/Password or GitHub OAuth) and open **Connect Your Storage**. Saved connectors are encrypted per-record with HKDF-SHA256 + AES-256-GCM:
+1. **GitHub Repo**: Connects to your `owner/repo` using a read-only GitHub PAT.
+2. **MongoDB**: Connects directly to your MongoDB URI (`mongodb+srv://...` or `mongodb://...`), querying `sessions` & `messages`.
+3. **PostgreSQL**: Connects directly to your PostgreSQL / Supabase / Neon URI, querying `memmix_sessions` & `memmix_messages`.
+4. **Local Live** (when running locally): Reads `~/.gemini/antigravity`, `~/.claude`, `~/.codex` directly.
 
 ### Checking MongoDB Connection in the UI
 1. Sync at least once via CLI (`memmix init --storage mongodb` then `memmix sync`, or `memmix doctor` to verify connection).
-2. Open the dashboard, click the storage pill in the top-right header -> select **MongoDB** -> enter your MongoDB URI and database name (default `memmix`) -> click **Connect Source**.
-3. Memmix verifies connectivity and returns the live session count (`Connected · N sessions`), and the top-right pill switches to `MongoDB · <database>`.
+2. Sign in to the dashboard, click the storage pill in the top-right header -> select **MongoDB** -> enter your MongoDB URI and database name (default `memmix`) -> click **Verify & Connect**.
+3. Memmix tests the live query before saving the encrypted connector (`MongoDB · <database>` with a green status dot).
 
----
-
-## Environment Variables for Self-Hosting / Vercel (`apps/web`)
-- `MEMMIX_COOKIE_SECRET` — **Required in production (Vercel)**; random 32+ char hex string used to encrypt the `memmix_conn` `httpOnly` cookie across serverless lambdas.
-- Optional single-user defaults (if deploying a personal instance): `MEMMIX_GITHUB_REPO`, `MEMMIX_GITHUB_TOKEN`, `MEMMIX_MONGODB_URI`, `MEMMIX_MONGODB_DB`, `MEMMIX_POSTGRES_URI`, `MEMMIX_POSTGRES_SCHEMA`.

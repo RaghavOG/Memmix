@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getCurrentUser, recordAuditLog } from '@/lib/auth';
 import {
   COOKIE_NAME,
   encryptConnection,
@@ -7,6 +8,8 @@ import {
   type ConnectionConfig,
 } from '@/lib/connection';
 import { listSessions } from '@/lib/data-source';
+import { isPlatformDbConfigured } from '@/lib/db';
+import { saveEncryptedUserConnection } from '@/lib/user-connections';
 
 export async function GET() {
   const conn = await getActiveConnection();
@@ -20,21 +23,35 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Missing connection mode' }, { status: 400 });
     }
 
-    // Verify connectivity before persisting cookie
+    // Verify connectivity before persisting
     const sessions = await listSessions(body, {});
+    const user = await getCurrentUser().catch(() => null);
+
+    let savedId: string | undefined;
+    if (user && isPlatformDbConfigured()) {
+      const saved = await saveEncryptedUserConnection(user.id, body);
+      savedId = saved.id;
+      const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || null;
+      await recordAuditLog(user.id, 'connection.saved', { mode: body.mode, connectionId: saved.id }, ip);
+    }
 
     const res = NextResponse.json({
       ...getPublicConnectionSummary(body),
       verified: true,
+      persistedToVault: Boolean(savedId),
+      connectionId: savedId,
       sessionCount: sessions.length,
     });
-    res.cookies.set(COOKIE_NAME, encryptConnection(body), {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      path: '/',
-      maxAge: 60 * 60 * 24 * 30,
-    });
+
+    if (!user) {
+      res.cookies.set(COOKIE_NAME, encryptConnection(body), {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        path: '/',
+        maxAge: 60 * 60 * 24 * 30,
+      });
+    }
     return res;
   } catch (err) {
     return NextResponse.json(
