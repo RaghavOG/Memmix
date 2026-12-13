@@ -21,6 +21,7 @@ export default async function HomePage() {
         initialConnection={summary}
         initialUser={user}
         platformDbConfigured={platformDbConfigured}
+        isHosted={Boolean(process.env.VERCEL)}
       />
     );
   }

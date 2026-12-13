@@ -23,13 +23,25 @@ interface SavedConnectionItem {
 interface StorageModalProps {
   open: boolean;
   current: PublicConnection;
+  initialMode?: 'local' | 'github' | 'mongodb' | 'postgres';
+  isHosted?: boolean;
   isAuthenticated?: boolean;
   onClose: () => void;
   onConnected: (next: PublicConnection) => void;
 }
 
-export function StorageModal({ open, current, isAuthenticated, onClose, onConnected }: StorageModalProps) {
-  const [mode, setMode] = useState<'local' | 'github' | 'mongodb' | 'postgres'>(current.mode);
+export function StorageModal({
+  open,
+  current,
+  initialMode,
+  isHosted,
+  isAuthenticated,
+  onClose,
+  onConnected,
+}: StorageModalProps) {
+  const defaultMode =
+    initialMode || (isHosted && current.mode === 'local' ? 'github' : current.mode);
+  const [mode, setMode] = useState<'local' | 'github' | 'mongodb' | 'postgres'>(defaultMode);
   const [repo, setRepo] = useState(current.repo || 'RaghavOG/memmix-backup');
   const [branch, setBranch] = useState(current.branch || 'main');
   const [token, setToken] = useState('');
@@ -40,6 +52,13 @@ export function StorageModal({ open, current, isAuthenticated, onClose, onConnec
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedList, setSavedList] = useState<SavedConnectionItem[]>([]);
+
+  useEffect(() => {
+    if (open) {
+      setMode(initialMode || (isHosted && current.mode === 'local' ? 'github' : current.mode));
+      setError(null);
+    }
+  }, [open, initialMode, isHosted, current.mode]);
 
   useEffect(() => {
     if (!open || !isAuthenticated) return;
@@ -174,9 +193,9 @@ export function StorageModal({ open, current, isAuthenticated, onClose, onConnec
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className={`grid gap-2 ${isHosted ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'}`}>
             {[
-              { id: 'local', label: 'Local Live', icon: HardDrive },
+              ...(!isHosted ? [{ id: 'local', label: 'Local Live', icon: HardDrive }] : []),
               { id: 'github', label: 'GitHub Repo', icon: FolderGit2 },
               { id: 'mongodb', label: 'MongoDB', icon: Database },
               { id: 'postgres', label: 'PostgreSQL', icon: Database },

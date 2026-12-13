@@ -100,6 +100,12 @@ export function LandingPage({
           </div>
 
           <nav className="flex items-center gap-2.5">
+            <Link
+              href="/docs"
+              className="border border-[#1f2733] bg-[#0e1319] px-3 py-1.5 font-mono text-xs text-slate-300 transition hover:border-amber-500/50"
+            >
+              Docs
+            </Link>
             <a
               href="/llm.txt"
               target="_blank"

@@ -16,6 +16,7 @@ export default async function DashboardPage() {
       initialConnection={summary}
       initialUser={user}
       platformDbConfigured={isPlatformDbConfigured()}
+      isHosted={Boolean(process.env.VERCEL)}
     />
   );
 }

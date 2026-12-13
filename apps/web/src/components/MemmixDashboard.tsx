@@ -22,6 +22,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AuthUser } from '@/lib/auth';
 import type { SessionSummary } from '@/lib/data-source';
+import { DashboardOnboarding } from './DashboardOnboarding';
 import { MessageBlock } from './MessageBlock';
 import { StorageModal, type PublicConnection } from './StorageModal';
 
@@ -47,14 +48,19 @@ export function MemmixDashboard({
   initialConnection,
   initialUser,
   platformDbConfigured,
+  isHosted = false,
 }: {
   initialConnection: PublicConnection;
   initialUser: AuthUser | null;
   platformDbConfigured: boolean;
+  isHosted?: boolean;
 }) {
   const [user, setUser] = useState<AuthUser | null>(initialUser);
   const [connection, setConnection] = useState<PublicConnection>(initialConnection);
   const [modalOpen, setModalOpen] = useState(false);
+  const [modalInitialMode, setModalInitialMode] = useState<'local' | 'github' | 'mongodb' | 'postgres' | undefined>(
+    undefined
+  );
 
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [loadingList, setLoadingList] = useState(true);
@@ -175,7 +181,7 @@ export function MemmixDashboard({
     <div className="flex h-screen flex-col overflow-hidden bg-[#080a0d] text-slate-100">
       {/* Top Bar */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1f2733] bg-[#0b0e12] px-4 py-2.5">
-        <div className="flex items-center gap-3">
+        <Link href="/" className="flex items-center gap-3">
           <div className="flex h-8 w-8 items-center justify-center border border-amber-500/50 bg-amber-500/10 font-mono text-sm font-bold text-amber-400">
             M
           </div>
@@ -183,12 +189,12 @@ export function MemmixDashboard({
             <div className="flex items-center gap-2">
               <span className="text-sm font-bold tracking-tight text-slate-100">MEMMIX</span>
               <span className="border border-[#242c38] bg-[#11161d] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
-                v0.1
+                v0.1.1
               </span>
             </div>
             <p className="text-[11px] text-slate-500">Unified AI coding conversation archive</p>
           </div>
-        </div>
+        </Link>
 
         {/* Global Search */}
         <div className="relative flex-1 max-w-md">
@@ -211,19 +217,39 @@ export function MemmixDashboard({
 
           <button
             type="button"
-            onClick={() => setModalOpen(true)}
+            onClick={() => {
+              setModalInitialMode(undefined);
+              setModalOpen(true);
+            }}
             className="flex items-center gap-2 border border-[#242c38] bg-[#11161d] px-3 py-1.5 text-xs text-slate-200 transition hover:border-amber-500/50"
           >
-            <span className={`h-2 w-2 rounded-full ${listError ? 'bg-rose-400' : 'bg-emerald-400'}`} />
+            <span
+              className={`h-2 w-2 rounded-full ${
+                listError
+                  ? 'bg-rose-400'
+                  : isHosted && connection.mode === 'local'
+                    ? 'bg-amber-400'
+                    : 'bg-emerald-400'
+              }`}
+            />
             {connection.mode === 'github' ? (
               <FolderGit2 className="h-3.5 w-3.5 text-amber-400" />
             ) : connection.mode === 'local' ? (
-              <HardDrive className="h-3.5 w-3.5 text-emerald-400" />
+              <HardDrive className="h-3.5 w-3.5 text-amber-400" />
             ) : (
               <Database className="h-3.5 w-3.5 text-sky-400" />
             )}
-            <span className="font-mono text-[11px]">{connection.label}</span>
+            <span className="font-mono text-[11px]">
+              {isHosted && connection.mode === 'local' ? 'Connect Storage' : connection.label}
+            </span>
           </button>
+
+          <Link
+            href="/docs"
+            className="hidden border border-[#242c38] bg-[#11161d] px-2.5 py-1.5 font-mono text-[11px] text-slate-300 transition hover:border-amber-500/50 hover:text-slate-100 sm:inline-block"
+          >
+            Docs
+          </Link>
 
           <a
             href="/llm.txt"
@@ -419,7 +445,16 @@ export function MemmixDashboard({
             </div>
           )}
 
-          {!loadingDetail && !detail && (
+          {!loadingDetail && !detail && sessions.length === 0 && (
+            <DashboardOnboarding
+              onOpenConnector={(mode) => {
+                setModalInitialMode(mode);
+                setModalOpen(true);
+              }}
+            />
+          )}
+
+          {!loadingDetail && !detail && sessions.length > 0 && (
             <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
               <div className="max-w-md border border-[#1f2733] bg-[#0d1117] p-6">
                 <h2 className="text-sm font-semibold text-slate-100">Select a conversation to inspect</h2>
@@ -551,6 +586,8 @@ export function MemmixDashboard({
       <StorageModal
         open={modalOpen}
         current={connection}
+        initialMode={modalInitialMode}
+        isHosted={isHosted}
         isAuthenticated={Boolean(user)}
         onClose={() => setModalOpen(false)}
         onConnected={(next) => {
