@@ -206,8 +206,9 @@ export function StorageModal({ open, current, isAuthenticated, onClose, onConnec
 
           {mode === 'local' && (
             <div className="border border-[#1f2733] bg-[#0b0e12] p-4 text-xs leading-relaxed text-slate-300">
-              Reads directly from your local machine&apos;s <code className="text-amber-300">~/.gemini/antigravity</code>,{' '}
-              <code className="text-orange-300">~/.claude</code>, and <code className="text-emerald-300">~/.codex</code> directories with automatic secret redaction.
+              Only works when running the dashboard locally on your own machine—reads directly from{' '}
+              <code className="text-amber-300">~/.gemini/antigravity</code>,{' '}
+              <code className="text-orange-300">~/.claude</code>, and <code className="text-emerald-300">~/.codex</code>.
             </div>
           )}
 
@@ -246,6 +247,25 @@ export function StorageModal({ open, current, isAuthenticated, onClose, onConnec
                   />
                 </div>
               </div>
+              <div className="border border-[#1f2733] bg-[#080a0d] p-3 text-[11px] leading-relaxed text-slate-400">
+                <div className="mb-1 font-semibold text-slate-200">Steps to get your GitHub PAT (required for private repos):</div>
+                <ol className="list-inside list-decimal space-y-0.5">
+                  <li>Run <code className="text-amber-300">memmix init</code> &amp; <code className="text-amber-300">memmix sync</code> locally so <code className="text-slate-300">index/devices/</code> exists.</li>
+                  <li>
+                    Open{' '}
+                    <a
+                      href="https://github.com/settings/personal-access-tokens/new"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-amber-300 underline hover:text-amber-200"
+                    >
+                      GitHub Fine-grained Tokens
+                    </a>
+                    , choose <strong className="text-slate-300">Only select repositories</strong> → pick your backup repo.
+                  </li>
+                  <li>Set <strong className="text-slate-300">Repository permissions → Contents: Read-only</strong>, generate, and paste above.</li>
+                </ol>
+              </div>
             </div>
           )}
 
@@ -271,6 +291,14 @@ export function StorageModal({ open, current, isAuthenticated, onClose, onConnec
                   className="w-full border border-[#242c38] bg-[#080a0d] px-3 py-2 font-mono text-xs text-slate-100 outline-none focus:border-amber-500"
                 />
               </div>
+              <div className="border border-[#1f2733] bg-[#080a0d] p-3 text-[11px] leading-relaxed text-slate-400">
+                <div className="mb-1 font-semibold text-slate-200">Steps to get your MongoDB URI:</div>
+                <ol className="list-inside list-decimal space-y-0.5">
+                  <li>Create a free M0 cluster in MongoDB Atlas → <strong className="text-slate-300">Network Access</strong> → allow <code className="text-amber-300">0.0.0.0/0</code> (for Vercel).</li>
+                  <li>Under <strong className="text-slate-300">Database Access</strong> create a user, click <strong className="text-slate-300">Connect → Drivers</strong>, and copy <code className="text-slate-300">mongodb+srv://...</code>.</li>
+                  <li>Run <code className="text-amber-300">memmix init --storage mongodb</code> &amp; <code className="text-amber-300">memmix sync</code>, then paste the URI above.</li>
+                </ol>
+              </div>
             </div>
           )}
 
@@ -295,6 +323,14 @@ export function StorageModal({ open, current, isAuthenticated, onClose, onConnec
                   placeholder="public"
                   className="w-full border border-[#242c38] bg-[#080a0d] px-3 py-2 font-mono text-xs text-slate-100 outline-none focus:border-amber-500"
                 />
+              </div>
+              <div className="border border-[#1f2733] bg-[#080a0d] p-3 text-[11px] leading-relaxed text-slate-400">
+                <div className="mb-1 font-semibold text-slate-200">Steps to get your PostgreSQL URI:</div>
+                <ol className="list-inside list-decimal space-y-0.5">
+                  <li>Create a database on <strong className="text-slate-300">Neon</strong> or <strong className="text-slate-300">Supabase</strong> and copy the <code className="text-slate-300">postgresql://...?sslmode=require</code> URI.</li>
+                  <li>Run <code className="text-amber-300">memmix init --storage postgres</code> &amp; <code className="text-amber-300">memmix sync</code> (tables are created automatically).</li>
+                  <li>Paste the URI above and click <strong className="text-slate-300">Verify &amp; Connect</strong>.</li>
+                </ol>
               </div>
             </div>
           )}

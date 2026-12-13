@@ -60,6 +60,16 @@ async function githubFetchJson<T>(url: string, token?: string): Promise<T> {
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(url, { headers, cache: 'no-store' });
   if (!res.ok) {
+    if (res.status === 404 && !token) {
+      throw new Error(
+        'GitHub returned 404. For private repos, paste a Read-only GitHub PAT (Contents: Read), and ensure `memmix sync` has pushed at least once.'
+      );
+    }
+    if (res.status === 404) {
+      throw new Error(
+        'GitHub returned 404 (`index/devices` not found). Verify repo name, branch, PAT Contents:Read permission, and run `memmix sync` first.'
+      );
+    }
     const body = await res.text();
     throw new Error(`GitHub API ${res.status}: ${body.slice(0, 200)}`);
   }
