@@ -1,0 +1,135 @@
+name: Daily Full-Stack E2E
+
+on:
+  schedule:
+    - cron: "0 2 * * *" # Runs once daily at 02:00 UTC
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "packages/**"
+      - "apps/web/**"
+      - "scripts/ci-e2e.mjs"
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: Install CLIs + Synthetic Temp Providers + DB & Web E2E
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: memmix_ci_pass
+          POSTGRES_DB: memmix
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --eval 'db.runCommand({ ping: 1 })'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install & build monorepo
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm typecheck
+
+      - name: Pack and globally install Node CLI (`memmix`)
+        run: |
+          cd packages/cli
+          pnpm pack --pack-destination "$RUNNER_TEMP"
+          npm install -g "$RUNNER_TEMP"/memmix-*.tgz
+          memmix --version
+          memmix contact --json
+
+      - name: Install Python CLI (`memmix-py`)
+        run: |
+          python -m pip install ./packages/python
+          memmix-py --version
+          memmix-py contact --json
+
+      - name: Run CLI E2E with temp Antigravity, Claude Code & Codex dirs + Postgres + MongoDB
+        env:
+          MEMMIX_TEST_PG_URI: postgresql://postgres:memmix_ci_pass@127.0.0.1:5432/memmix
+          MEMMIX_TEST_MONGO_URI: mongodb://127.0.0.1:27017
+          MEMMIX_POSTGRES_URI: postgresql://postgres:memmix_ci_pass@127.0.0.1:5432/memmix
+          MEMMIX_MONGODB_URI: mongodb://127.0.0.1:27017
+        run: node scripts/ci-e2e.mjs
+
+      - name: Run core unit + DB connector tests & pytest
+        env:
+          MEMMIX_TEST_PG_URI: postgresql://postgres:memmix_ci_pass@127.0.0.1:5432/memmix
+          MEMMIX_TEST_MONGO_URI: mongodb://127.0.0.1:27017
+        run: |
+          pnpm --filter @memmix/core test
+          python -m pip install pytest
+          python -m pytest packages/python/tests
+
+      - name: Verify Next.js auth, middleware & SEO routes E2E
+        env:
+          DATABASE_URL: postgresql://postgres:memmix_ci_pass@127.0.0.1:5432/memmix
+          MEMMIX_MASTER_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          MEMMIX_COOKIE_SECRET: fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
+          MEMMIX_ADMIN_EMAILS: ci-admin@memmix.test
+        run: |
+          pnpm --filter @memmix/web start &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:3456/ > /dev/null; then break; fi
+            sleep 1
+          done
+
+          # SEO / GEO / AEO endpoints
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3456/)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3456/docs)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3456/robots.txt)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3456/sitemap.xml)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3456/llms.txt)" = "200"
+
+          # Protected API must reject unauthenticated requests
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3456/api/sessions)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3456/api/admin/stats)" = "401"
+
+          # Protected /dashboard must redirect unauthenticated browsers to /login
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3456/dashboard)" = "307"
+
+          # Register admin user and verify authenticated APIs
+          curl -sf -c "$RUNNER_TEMP/cookies.txt" -X POST http://127.0.0.1:3456/api/auth/register \
+            -H "Content-Type: application/json" \
+            -d '{"email":"ci-admin@memmix.test","password":"StrongPassword123!","name":"CI Admin"}' > /dev/null
+
+          test "$(curl -s -b "$RUNNER_TEMP/cookies.txt" -o /dev/null -w '%{http_code}' http://127.0.0.1:3456/api/sessions)" = "200"
+          test "$(curl -s -b "$RUNNER_TEMP/cookies.txt" -o /dev/null -w '%{http_code}' http://127.0.0.1:3456/api/admin/stats)" = "200"
+          echo "✓ Web auth, middleware, admin RBAC, and SEO routes verified"

@@ -17,7 +17,19 @@ export default function LoginPage() {
   const [dbReady, setDbReady] = useState(true);
 
   useEffect(() => {
-    const nextParam = new URLSearchParams(window.location.search).get('next');
+    const params = new URLSearchParams(window.location.search);
+    const oauthErr = params.get('error');
+    if (oauthErr) {
+      const errMap: Record<string, string> = {
+        oauth_state_mismatch: 'GitHub sign-in expired or state mismatched. Please try again.',
+        oauth_not_configured: 'GitHub OAuth is not configured on this server.',
+        oauth_token_failed: 'Could not exchange GitHub OAuth code. Please try again.',
+        account_disabled: 'This account is disabled. Contact support.',
+        oauth_error: 'GitHub sign-in failed. Please try again.',
+      };
+      setError(errMap[oauthErr] || 'Authentication error. Please try again.');
+    }
+    const nextParam = params.get('next');
     const safeNext = nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//') ? nextParam : '/dashboard';
     fetch('/api/auth/me')
       .then((r) => r.json())

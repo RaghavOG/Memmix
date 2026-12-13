@@ -4,8 +4,9 @@ import path from 'node:path';
 const FALLBACK_LLMS_TXT = `# Memmix
 
 > Unified, user-owned archive and cross-provider handoff hub for AI coding conversations (Antigravity, Claude Code, OpenAI Codex).
-> Repository: https://github.com/RaghavOG/Memmix
-> Maintainer: Raghav Singla (04raghavsingla28@gmail.com)
+> Website: https://memmix.raghavsingla.tech
+> Docs: https://memmix.raghavsingla.tech/docs
+> Author: Raghav Singla (https://raghavsingla.tech · https://github.com/RaghavOG · 04raghavsingla28@gmail.com)
 
 ## Quick Start
 1. Install Node CLI: \`npm install -g memmix\` (or Python CLI: \`pip install memmix\`)

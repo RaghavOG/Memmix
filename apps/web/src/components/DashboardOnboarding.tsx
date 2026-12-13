@@ -12,7 +12,7 @@ export function DashboardOnboarding({ onOpenConnector }: DashboardOnboardingProp
   const [runtime, setRuntime] = useState<'node' | 'python'>('node');
   const [copiedCli, setCopiedCli] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
-  const [origin, setOrigin] = useState('https://memmix.vercel.app');
+  const [origin, setOrigin] = useState('https://memmix.raghavsingla.tech');
 
   useEffect(() => {
     setOrigin(window.location.origin);

@@ -1,8 +1,9 @@
 # Memmix
 
 > Unified, user-owned archive and cross-provider handoff hub for AI coding conversations (Antigravity, Claude Code, OpenAI Codex).
-> Repository: https://github.com/RaghavOG/Memmix
-> Maintainer: Raghav Singla (04raghavsingla28@gmail.com)
+> Website: https://memmix.raghavsingla.tech
+> Docs: https://memmix.raghavsingla.tech/docs
+> Author: Raghav Singla (https://raghavsingla.tech · https://github.com/RaghavOG · 04raghavsingla28@gmail.com)
 
 ## What Memmix Does
 Memmix solves three problems for developers using multiple AI coding assistants across multiple laptops and accounts:

@@ -50,6 +50,72 @@ const CODE_TABS: Record<TabKey, { label: string; lines: string[] }> = {
   },
 };
 
+const FAQS = [
+  {
+    q: 'How does Memmix sync Antigravity, Claude Code, and OpenAI Codex across multiple laptops?',
+    a: 'Memmix reads each tool’s local append-only JSONL logs (~/.gemini/antigravity, ~/.claude/projects, ~/.codex/sessions), tags sessions with your device ID and account label, and syncs incrementally by file cursor to your private GitHub repo, MongoDB, or PostgreSQL database.',
+  },
+  {
+    q: 'Does Memmix prevent Claude Code from deleting chats after 30 days?',
+    a: 'Yes. Claude Code purges local transcripts after 30 days by default. Syncing with Memmix archives every turn, tool call, and branch into your GitHub repo or database permanently.',
+  },
+  {
+    q: 'Can I continue an Antigravity or Gemini chat inside Claude Code or Codex?',
+    a: 'Yes. Run `memmix handoff --from antigravity --to claude-code --launch` (or `--to codex`). Memmix writes a valid DAG-linked Claude Code JSONL or Codex rollout file and resumes it directly.',
+  },
+  {
+    q: 'How are my API keys and database credentials protected?',
+    a: 'Before any transcript leaves your machine, Memmix redacts API keys, GitHub/PyPI/Neon tokens, private keys, and DB URI passwords. Dashboard storage credentials are encrypted per-record using HKDF-SHA256 + AES-256-GCM bound to your user ID.',
+  },
+];
+
+const LANDING_JSON_LD = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'WebSite',
+      name: 'Memmix',
+      url: 'https://memmix.raghavsingla.tech',
+      description: 'Unified archive and cross-provider handoff hub for AI coding conversations.',
+      author: {
+        '@type': 'Person',
+        name: 'Raghav Singla',
+        url: 'https://raghavsingla.tech',
+        sameAs: ['https://github.com/RaghavOG'],
+      },
+    },
+    {
+      '@type': 'SoftwareApplication',
+      name: 'Memmix',
+      applicationCategory: 'DeveloperApplication',
+      operatingSystem: 'Windows, macOS, Linux',
+      url: 'https://memmix.raghavsingla.tech',
+      softwareVersion: '0.1.2',
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'USD',
+      },
+      author: {
+        '@type': 'Person',
+        name: 'Raghav Singla',
+        url: 'https://raghavsingla.tech',
+      },
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: FAQS.map((f) => ({
+        '@type': 'Question',
+        name: f.q,
+        acceptedAnswer: {
+          '@type': 'Answer',
+          text: f.a,
+        },
+      })),
+    },
+  ],
+};
+
 export function LandingPage({
   platformDbConfigured,
 }: {
@@ -76,6 +142,10 @@ export function LandingPage({
 
   return (
     <div className="min-h-screen bg-[#080a0d] text-slate-100">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(LANDING_JSON_LD) }}
+      />
       {/* Subtle architectural grid backdrop */}
       <div
         className="pointer-events-none fixed inset-0 opacity-[0.035]"
@@ -94,8 +164,8 @@ export function LandingPage({
               M
             </div>
             <span className="text-sm font-bold tracking-tight">MEMMIX</span>
-            <span className="border border-[#242c38] bg-[#11161d] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
-              v0.1.1
+            <span className="hidden border border-[#242c38] bg-[#11161d] px-1.5 py-0.5 font-mono text-[10px] text-slate-400 sm:inline-block">
+              by Raghav Singla
             </span>
           </div>
 
@@ -325,6 +395,56 @@ export function LandingPage({
             </div>
           </div>
         </section>
+        {/* AEO / GEO Frequently Asked Questions */}
+        <section className="mt-14 border-t border-[#1a222d] pt-12">
+          <div className="mb-6">
+            <div className="font-mono text-[11px] uppercase tracking-widest text-amber-400">FAQ</div>
+            <h2 className="mt-1 text-xl font-bold tracking-tight text-slate-100">
+              Common Questions About Memmix
+            </h2>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            {FAQS.map((item) => (
+              <div key={item.q} className="border border-[#1f2733] bg-[#0b0e12] p-5">
+                <h3 className="text-xs font-semibold text-slate-100">{item.q}</h3>
+                <p className="mt-2 text-xs leading-relaxed text-slate-400">{item.a}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Branded Footer */}
+        <footer className="mt-16 flex flex-wrap items-center justify-between gap-4 border-t border-[#1a222d] pt-6 font-mono text-xs text-slate-500">
+          <div className="flex items-center gap-2">
+            <span className="font-bold text-slate-300">MEMMIX</span>
+            <span>·</span>
+            <span>
+              Built by{' '}
+              <a
+                href="https://raghavsingla.tech"
+                target="_blank"
+                rel="noreferrer"
+                className="text-amber-400 hover:underline"
+              >
+                Raghav Singla
+              </a>
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-4">
+            <Link href="/docs" className="hover:text-slate-300">
+              Docs
+            </Link>
+            <a href="/llms.txt" target="_blank" rel="noreferrer" className="hover:text-slate-300">
+              llms.txt
+            </a>
+            <a href="https://github.com/RaghavOG" target="_blank" rel="noreferrer" className="hover:text-slate-300">
+              GitHub
+            </a>
+            <a href="mailto:04raghavsingla28@gmail.com" className="hover:text-slate-300">
+              04raghavsingla28@gmail.com
+            </a>
+          </div>
+        </footer>
       </main>
     </div>
   );

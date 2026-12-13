@@ -1,8 +1,14 @@
+import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { MemmixDashboard } from '@/components/MemmixDashboard';
 import { getCurrentUser } from '@/lib/auth';
 import { getActiveConnection, getPublicConnectionSummary } from '@/lib/connection';
 import { isPlatformDbConfigured } from '@/lib/db';
+
+export const metadata: Metadata = {
+  title: 'Dashboard',
+  robots: { index: false, follow: false },
+};
 
 export const dynamic = 'force-dynamic';
 

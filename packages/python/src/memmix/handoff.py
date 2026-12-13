@@ -70,7 +70,12 @@ def perform_handoff(
     session = bundle.session
     messages = bundle.messages
     selected = messages[-max_messages:] if len(messages) > max_messages else messages
-    resolved_cwd = str(Path(cwd or session.project_path or Path.cwd()).resolve())
+    if cwd:
+        resolved_cwd = str(Path(cwd).resolve())
+    elif session.project_path and Path(session.project_path).is_dir():
+        resolved_cwd = str(Path(session.project_path).resolve())
+    else:
+        resolved_cwd = str(Path.cwd().resolve())
 
     new_session_id = str(uuid.uuid4())
     handoff_dir = get_memmix_home() / "handoffs"

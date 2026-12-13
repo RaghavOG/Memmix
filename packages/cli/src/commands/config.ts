@@ -4,6 +4,7 @@ import pc from 'picocolors';
 
 export async function runConfig(opts: {
   device?: string;
+  dashboard?: string;
   redact?: string;
   account?: string;
   reset?: boolean;
@@ -24,6 +25,10 @@ export async function runConfig(opts: {
   let modified = false;
   if (opts.device) {
     config.deviceId = opts.device;
+    modified = true;
+  }
+  if (opts.dashboard) {
+    config.dashboardUrl = opts.dashboard;
     modified = true;
   }
   if (opts.redact !== undefined) {

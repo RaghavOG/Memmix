@@ -3,7 +3,7 @@ import os from 'node:os';
 import { loadConfig } from '@memmix/core';
 import pc from 'picocolors';
 
-export const DEFAULT_DASHBOARD_URL = 'https://memmix.vercel.app/dashboard';
+export const DEFAULT_DASHBOARD_URL = 'https://memmix.raghavsingla.tech/dashboard';
 
 export async function resolveDashboardUrl(override?: string, local?: boolean): Promise<string> {
   if (local) return 'http://localhost:3456/dashboard';

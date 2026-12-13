@@ -45,7 +45,7 @@ from .types import ProviderId
 
 console = Console()
 
-DEFAULT_DASHBOARD_URL = "https://memmix.vercel.app/dashboard"
+DEFAULT_DASHBOARD_URL = "https://memmix.raghavsingla.tech/dashboard"
 
 MEMMIX_CONTACT = {
     "author": "Raghav Singla",
@@ -267,9 +267,9 @@ def scan(provider: str | None, as_json: bool) -> None:
     for item in enriched:
         icon = "[green]✓[/green]" if item["detected"] else "[dim]○[/dim]"
         mb = item["totalBytes"] / (1024 * 1024)
-        console.print(f"{icon} [bold]{item['display_name']}[/bold] ({item['provider']})")
-        console.print(f"  Path:     [dim]{item['base_dir']}[/dim]")
-        console.print(f"  Chats:    [cyan]{item['session_count']}[/cyan] ({mb:.2f} MB)")
+        console.print(f"{icon} [bold]{item['displayName']}[/bold] ({item['provider']})")
+        console.print(f"  Path:     [dim]{item['baseDir']}[/dim]")
+        console.print(f"  Chats:    [cyan]{item['sessionCount']}[/cyan] ({mb:.2f} MB)")
         if item["latest"]:
             console.print(f"  Latest:   [dim]{item['latest']}[/dim]")
         console.print("")
@@ -486,10 +486,11 @@ def providers() -> None:
 
 @cli.command("config")
 @click.option("--device", default=None, help="Update device ID")
+@click.option("--dashboard", default=None, help="Update dashboard URL for `memmix-py open`")
 @click.option("--redact", type=click.Choice(["true", "false"]), default=None, help="Toggle secret redaction")
 @click.option("--account", default=None, help="Update account label (e.g. antigravity=work)")
 @click.option("--reset", is_flag=True, help="Remove local config.json")
-def config_cmd(device: str | None, redact: str | None, account: str | None, reset: bool) -> None:
+def config_cmd(device: str | None, dashboard: str | None, redact: str | None, account: str | None, reset: bool) -> None:
     """Inspect or update Memmix configuration."""
     if reset:
         get_config_path().unlink(missing_ok=True)
@@ -503,6 +504,9 @@ def config_cmd(device: str | None, redact: str | None, account: str | None, rese
     modified = False
     if device:
         config["deviceId"] = device
+        modified = True
+    if dashboard:
+        config["dashboardUrl"] = dashboard
         modified = True
     if redact is not None:
         config["redactSecrets"] = redact == "true"

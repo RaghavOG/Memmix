@@ -99,8 +99,10 @@ memmix handoff --from antigravity --to claude-code --launch
 
 ---
 
-## Maintainer
+## Maintainer & Links
 
-- **Author**: Raghav Singla
+- **Web Dashboard**: [https://memmix.raghavsingla.tech](https://memmix.raghavsingla.tech)
+- **Docs**: [https://memmix.raghavsingla.tech/docs](https://memmix.raghavsingla.tech/docs)
+- **Built by**: Raghav Singla ([raghavsingla.tech](https://raghavsingla.tech))
 - **Email**: `04raghavsingla28@gmail.com`
 - **GitHub**: [RaghavOG](https://github.com/RaghavOG)

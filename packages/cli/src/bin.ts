@@ -54,6 +54,7 @@ program
   .command('config')
   .description('Inspect or update Memmix configuration')
   .option('--device <id>', 'Update device ID')
+  .option('--dashboard <url>', 'Update dashboard URL for `memmix open`')
   .option('--redact <bool>', 'Enable or disable secret redaction (true|false)')
   .option('--account <provider=label>', 'Update provider account label (e.g. antigravity=work)')
   .option('--reset', 'Remove local config.json')

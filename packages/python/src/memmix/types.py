@@ -144,7 +144,13 @@ class ProviderDetectionResult:
     session_count: int
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        return {
+            "provider": self.provider,
+            "displayName": self.display_name,
+            "detected": self.detected,
+            "baseDir": self.base_dir,
+            "sessionCount": self.session_count,
+        }
 
 
 @dataclass

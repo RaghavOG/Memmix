@@ -1,0 +1,191 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'memmix-ci-e2e-'));
+const agyDir = path.join(root, '.gemini', 'antigravity');
+const claudeDir = path.join(root, '.claude');
+const codexDir = path.join(root, '.codex');
+const memmixHome = path.join(root, '.memmix');
+const bareRepo = path.join(root, 'backup.git');
+const exportDir = path.join(root, 'export-out');
+
+const agyLogDir = path.join(agyDir, 'brain', 'agy-e2e-001', '.system_generated', 'logs');
+const claudeProjDir = path.join(claudeDir, 'projects', '-tmp-e2e-demo');
+const codexSessDir = path.join(codexDir, 'sessions', '2026', '12', '14');
+
+fs.mkdirSync(agyLogDir, { recursive: true });
+fs.mkdirSync(claudeProjDir, { recursive: true });
+fs.mkdirSync(codexSessDir, { recursive: true });
+fs.mkdirSync(memmixHome, { recursive: true });
+fs.mkdirSync(bareRepo, { recursive: true });
+execFileSync('git', ['init', '--bare', bareRepo]);
+
+const agyTranscript = path.join(agyLogDir, 'transcript.jsonl');
+fs.writeFileSync(
+  agyTranscript,
+  [
+    JSON.stringify({
+      step_index: 0,
+      source: 'user',
+      type: 'user',
+      created_at: '2026-12-14T00:00:00.000Z',
+      content: 'Debug postgres://admin:SecretPass123@db.example.com:5432/app with sk-proj-1234567890abcdefghij12345',
+    }),
+    JSON.stringify({
+      step_index: 1,
+      source: 'assistant',
+      type: 'assistant',
+      created_at: '2026-12-14T00:01:00.000Z',
+      model: 'gemini-4',
+      input_tokens: 120,
+      output_tokens: 80,
+      content: 'Checked the database connection and fixed pooling.',
+    }),
+  ].join('\n') + '\n'
+);
+fs.writeFileSync(path.join(agyDir, 'brain', 'agy-e2e-001', 'implementation_plan.md'), '# Plan\nFix pooling.\n');
+
+fs.writeFileSync(
+  path.join(claudeProjDir, 'cc-e2e-001.jsonl'),
+  [
+    JSON.stringify({
+      type: 'user',
+      uuid: '11111111-1111-4111-8111-111111111111',
+      parentUuid: null,
+      sessionId: 'cc-e2e-001',
+      cwd: root,
+      gitBranch: 'main',
+      timestamp: '2026-12-14T00:02:00.000Z',
+      message: { role: 'user', content: 'Inspect Redis lock timeout' },
+    }),
+    JSON.stringify({
+      type: 'assistant',
+      uuid: '22222222-2222-4222-8222-222222222222',
+      parentUuid: '11111111-1111-4111-8111-111111111111',
+      sessionId: 'cc-e2e-001',
+      cwd: root,
+      gitBranch: 'main',
+      timestamp: '2026-12-14T00:03:00.000Z',
+      message: { role: 'assistant', model: 'claude-sonnet-4', content: 'Increased lock TTL to 5000ms.' },
+    }),
+  ].join('\n') + '\n'
+);
+
+fs.writeFileSync(
+  path.join(codexSessDir, 'rollout-2026-12-14T00-04-00-cx-e2e-001.jsonl'),
+  [
+    JSON.stringify({ timestamp: '2026-12-14T00:04:00.000Z', type: 'session_meta', payload: { cwd: root, model: 'gpt-5-codex' } }),
+    JSON.stringify({
+      timestamp: '2026-12-14T00:04:05.000Z',
+      type: 'response_item',
+      payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Write unit tests for auth' }] },
+    }),
+    JSON.stringify({
+      timestamp: '2026-12-14T00:04:10.000Z',
+      type: 'response_item',
+      payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Added scrypt tests.' }] },
+    }),
+  ].join('\n') + '\n'
+);
+
+const env = {
+  ...process.env,
+  MEMMIX_HOME: memmixHome,
+  MEMMIX_ANTIGRAVITY_DIR: agyDir,
+  CLAUDE_CONFIG_DIR: claudeDir,
+  CODEX_HOME: codexDir,
+};
+
+const nodeBin = process.env.MEMMIX_NODE_BIN || 'memmix';
+const pyBin = process.env.MEMMIX_PY_BIN || 'memmix-py';
+const pgUri = process.env.MEMMIX_TEST_PG_URI || '';
+const mongoUri = process.env.MEMMIX_TEST_MONGO_URI || '';
+
+function run(cmdSpec, args) {
+  const [exe, ...prefix] = cmdSpec.split(' ');
+  const useShell = process.platform === 'win32' && !exe.includes('node') && !exe.includes('python');
+  return execFileSync(exe, [...prefix, ...args], { env, encoding: 'utf8', shell: useShell });
+}
+
+// 1. Scan + Export + Secret Redaction check (Node CLI)
+const scanJson = JSON.parse(run(nodeBin, ['scan', '--json']));
+assert.equal(scanJson.filter((p) => p.detected && p.sessionCount >= 1).length, 3, 'All 3 temp providers should be detected');
+
+run(nodeBin, ['export', '--format', 'md', '--out', exportDir]);
+const exportedAgy = fs.readFileSync(path.join(exportDir, 'antigravity', 'agy-e2e-001.md'), 'utf8');
+assert.ok(!exportedAgy.includes('SecretPass123'), 'DB password must be redacted');
+assert.ok(!exportedAgy.includes('sk-proj-1234567890abcdefghij12345'), 'API key must be redacted');
+console.log('✓ Node CLI scan & redacted export passed across all 3 temp providers');
+
+// 2. Write config pointing to bare Git repo (+ Postgres/Mongo if available in CI) and run incremental sync
+const storageMode = pgUri ? 'github+postgres' : 'github';
+fs.writeFileSync(
+  path.join(memmixHome, 'config.json'),
+  JSON.stringify(
+    {
+      version: 1,
+      deviceId: 'ci-runner',
+      storage: storageMode,
+      redactSecrets: true,
+      maxToolOutputBytes: 65536,
+      providers: {
+        antigravity: { enabled: true, accountLabel: 'ci-agy' },
+        'claude-code': { enabled: true, accountLabel: 'ci-cc' },
+        codex: { enabled: true, accountLabel: 'ci-cx' },
+      },
+      github: { repo: pathToFileURL(bareRepo).href, branch: 'main' },
+      mongodb: { database: 'memmix_ci', sessionsCollection: 'sessions', messagesCollection: 'messages' },
+      postgres: { schema: 'public' },
+    },
+    null,
+    2
+  )
+);
+
+const syncOut1 = run(nodeBin, ['sync']);
+assert.ok(syncOut1.includes('3 new'), `Expected 3 new sessions, got: ${syncOut1}`);
+
+// Append 1 new turn to Antigravity and verify incremental sync only updates 1 session
+fs.appendFileSync(
+  agyTranscript,
+  JSON.stringify({
+    step_index: 2,
+    source: 'user',
+    type: 'user',
+    created_at: '2026-12-14T00:05:00.000Z',
+    content: 'Now add rate limiting.',
+  }) + '\n'
+);
+const syncOut2 = run(nodeBin, ['sync']);
+assert.ok(syncOut2.includes('0 new, 1 updated'), `Expected 0 new, 1 updated, got: ${syncOut2}`);
+console.log('✓ Node CLI incremental sync & Git/Postgres connectors passed');
+
+// 3. Cross-provider handoff (Antigravity -> Claude Code & Codex)
+const ho1 = run(nodeBin, ['handoff', '--from', 'antigravity', '--to', 'claude-code', '--session', 'agy-e2e-001', '--cwd', root]);
+assert.ok(ho1.includes('claude --resume'));
+const ho2 = run(nodeBin, ['handoff', '--from', 'antigravity', '--to', 'codex', '--session', 'agy-e2e-001', '--cwd', root]);
+assert.ok(ho2.includes('codex resume'));
+console.log('✓ Node CLI cross-provider handoff passed');
+
+// 4. Python CLI parity check (scan, contact, sync --full to MongoDB if configured, handoff)
+const pyScan = JSON.parse(run(pyBin, ['scan', '--json']));
+assert.equal(pyScan.filter((p) => p.detected && p.sessionCount >= 1).length, 3);
+
+if (mongoUri) {
+  const cfg = JSON.parse(fs.readFileSync(path.join(memmixHome, 'config.json'), 'utf8'));
+  cfg.storage = 'mongodb';
+  fs.writeFileSync(path.join(memmixHome, 'config.json'), JSON.stringify(cfg, null, 2));
+  const pySync = run(pyBin, ['sync', '--full']);
+  assert.ok(pySync.includes('Synced'));
+  console.log('✓ Python CLI MongoDB sync passed');
+}
+
+const pyHandoff = run(pyBin, ['handoff', '--from', 'antigravity', '--to', 'claude-code', '--session', 'agy-e2e-001', '--cwd', root]);
+assert.ok(pyHandoff.includes('claude --resume'));
+console.log('✓ Python CLI scan & handoff parity passed');
+
+fs.rmSync(root, { recursive: true, force: true });

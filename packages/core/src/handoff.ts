@@ -70,7 +70,19 @@ export async function performHandoff(options: HandoffOptions): Promise<HandoffRe
   const { session, messages } = bundle;
   const maxMessages = options.maxMessages ?? 80;
   const selectedMessages = messages.length > maxMessages ? messages.slice(-maxMessages) : messages;
-  const cwd = path.resolve(options.cwd || session.projectPath || process.cwd());
+
+  let resolvedCwd = process.cwd();
+  if (options.cwd) {
+    resolvedCwd = path.resolve(options.cwd);
+  } else if (session.projectPath) {
+    try {
+      const stat = await fs.stat(session.projectPath);
+      if (stat.isDirectory()) resolvedCwd = path.resolve(session.projectPath);
+    } catch {
+      // Cross-device path does not exist on this machine; fall back to process.cwd()
+    }
+  }
+  const cwd = resolvedCwd;
 
   const newSessionId = crypto.randomUUID();
   const handoffDir = path.join(getMemmixHome(), 'handoffs');
