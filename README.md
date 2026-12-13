@@ -89,7 +89,7 @@ memmix handoff --session <id-or-title> --to claude-code --launch
 Memmix also ships a full-parity Python package using the exact same `~/.memmix/` config/state, OS credential store, GitHub layout, and MongoDB/PostgreSQL schemas:
 
 ```bash
-pip install -e packages/python
+pip install memmix
 memmix-py --help
 # or:
 python -m memmix --help
