@@ -1,0 +1,121 @@
+# Memmix
+
+> Unified, user-owned archive and cross-provider handoff hub for AI coding conversations (Antigravity, Claude Code, OpenAI Codex).
+> Repository: https://github.com/RaghavOG/Memmix
+> Maintainer: Raghav Singla (04raghavsingla28@gmail.com)
+
+## What Memmix Does
+Memmix solves three problems for developers using multiple AI coding assistants across multiple laptops and accounts:
+1. Collects local conversation logs from **Antigravity**, **Claude Code**, and **OpenAI Codex**.
+2. Scrubs secrets (API keys, GitHub/HF/npm tokens, DB passwords, private keys, `.env` secrets) locally before anything leaves the machine.
+3. Syncs incrementally to **your own storage** (private GitHub repository, your own MongoDB, your own PostgreSQL/Supabase/Neon, or GitHub + Database) and lets you browse/search them in a Next.js dashboard or hand off a chat from one provider to another (`memmix handoff`).
+
+Memmix never hosts user conversations or stores user database credentials on a third-party platform database by default.
+
+---
+
+## Local Provider Paths
+
+- **Antigravity**: `~/.gemini/antigravity/brain/<session-id>/.system_generated/logs/transcript.jsonl` (plus `transcript_full.jsonl` and `brain/<session-id>/*.md` artifacts)
+- **Claude Code**: `~/.claude/projects/<encoded-cwd>/<session-id>.jsonl`
+- **OpenAI Codex**: `~/.codex/sessions/YYYY/MM/DD/rollout-<timestamp>-<session-id>.jsonl`
+
+---
+
+## Quick Start for Agents & Developers
+
+### Option 1: Node.js CLI
+```bash
+npm install -g memmix
+# or from source:
+git clone https://github.com/RaghavOG/Memmix.git
+cd Memmix && pnpm install && pnpm build:packages
+cd packages/cli && npm link
+```
+
+### Option 2: Python CLI (`memmix-py` / `python -m memmix`)
+```bash
+pip install -e packages/python
+python -m memmix --help
+```
+
+### Setup & Sync Workflow
+1. Create a private GitHub backup repo (separate from code) or prepare a MongoDB / PostgreSQL URI:
+   ```bash
+   gh repo create memmix-backup --private
+   ```
+2. Run interactive setup (Space toggles providers, Enter confirms):
+   ```bash
+   memmix init
+   ```
+   - Sets per-provider account labels (e.g. `work-google`, `personal-claude`).
+   - Sets unique `deviceId` (e.g. `laptop-home`, `laptop-office`) to prevent multi-device conflicts.
+   - Stores tokens/DB URIs in OS credential store (`windows-dpapi`, `macos-keychain`, `linux-secret-service`, or encrypted fallback vault).
+3. Sync incrementally or watch continuously:
+   ```bash
+   memmix sync
+   memmix watch
+   ```
+
+---
+
+## CLI Command Reference (Identical in Node `memmix` & Python `memmix-py`)
+
+- `memmix init [--storage github|mongodb|postgres|github+mongodb|github+postgres]` — 3-step interactive setup wizard
+- `memmix scan [-p provider] [--json]` — Discover local sessions & byte sizes
+- `memmix sync [-f|--full] [-p provider] [--dry-run]` — Incremental sync using `~/.memmix/state.json` (`mtimeMs` + `size` cursor); reports new vs updated counts
+- `memmix watch [-d|--debounce 5000]` — Continuous file watcher with debounced incremental sync
+- `memmix status` — Show device ID, credential backend, last sync time, and tracked session count
+- `memmix providers` — Show detected providers, paths, account labels, and chat counts
+- `memmix config [--device id] [--redact true|false] [--account provider=label] [--reset]` — View or update `~/.memmix/config.json`
+- `memmix doctor` — Verify Node/Python, `git`, `gh`, credential backend, provider folders, and live storage connectivity
+- `memmix export [-f md|json] [-o ./memmix-export] [-p provider]` — Export local chats without remote storage
+- `memmix handoff [--from provider] [--to provider] [-s query] [--cwd dir] [-l 80] [--launch]` (alias: `continue`) — Copy & convert a conversation from one provider into another:
+  - `--to claude-code`: Writes valid DAG-linked JSONL into `~/.claude/projects/<slug>/<uuid>.jsonl` for `claude --resume <uuid>`
+  - `--to codex`: Writes valid rollout JSONL into `~/.codex/sessions/YYYY/MM/DD/rollout-...-<uuid>.jsonl` for `codex resume <uuid>`
+  - `--to antigravity`: Writes `.memmix-handoff.md` in target workspace + copies continuation prompt to clipboard
+- `memmix contact [--json]` — Print maintainer GitHub & email contact info
+- `memmix help [command]` — Show help
+
+---
+
+## Storage Schemas
+
+### GitHub Backup Layout (Zero-Conflict Multi-Device)
+```text
+devices/<device-id>/<provider>/<session-id>/
+  session.json
+  messages.jsonl
+  transcript.md
+  artifacts/*.md
+index/devices/<device-id>.json
+```
+
+### MongoDB Collections (`memmix` database by default)
+- `sessions`: Unique index on `id`; indexes on `(provider, deviceId, lastMessageAt)` and text index on `(title, projectPath)`
+- `messages`: Unique index on `(sessionId, sequenceIndex)`; text index on `content`
+
+### PostgreSQL Tables (`public` schema by default)
+- `memmix_sessions`: Primary key `id`, GIN FTS index on `title || project_path`
+- `memmix_messages`: Foreign key `session_id` -> `memmix_sessions(id)`, unique `(session_id, sequence_index)`, GIN FTS index on `content`
+
+---
+
+## Web Dashboard (`apps/web`) Connection Modes
+
+The Next.js dashboard supports 4 modes via **Connect Your Storage** (credentials stored only in an AES-256-GCM encrypted `httpOnly` cookie `memmix_conn`):
+1. **Local Live**: Reads `~/.gemini/antigravity`, `~/.claude`, `~/.codex` directly on localhost.
+2. **GitHub Repo**: Connects to `owner/repo` using a read-only GitHub PAT.
+3. **MongoDB**: Connects directly to your MongoDB URI (`mongodb+srv://...` or `mongodb://...`), querying `sessions` & `messages`.
+4. **PostgreSQL**: Connects directly to your PostgreSQL / Supabase / Neon URI, querying `memmix_sessions` & `memmix_messages`.
+
+### Checking MongoDB Connection in the UI
+1. Sync at least once via CLI (`memmix init --storage mongodb` then `memmix sync`, or `memmix doctor` to verify connection).
+2. Open the dashboard, click the storage pill in the top-right header -> select **MongoDB** -> enter your MongoDB URI and database name (default `memmix`) -> click **Connect Source**.
+3. Memmix verifies connectivity and returns the live session count (`Connected · N sessions`), and the top-right pill switches to `MongoDB · <database>`.
+
+---
+
+## Environment Variables for Self-Hosting / Vercel (`apps/web`)
+- `MEMMIX_COOKIE_SECRET` — **Required in production (Vercel)**; random 32+ char hex string used to encrypt the `memmix_conn` `httpOnly` cookie across serverless lambdas.
+- Optional single-user defaults (if deploying a personal instance): `MEMMIX_GITHUB_REPO`, `MEMMIX_GITHUB_TOKEN`, `MEMMIX_MONGODB_URI`, `MEMMIX_MONGODB_DB`, `MEMMIX_POSTGRES_URI`, `MEMMIX_POSTGRES_SCHEMA`.

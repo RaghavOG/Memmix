@@ -1,4 +1,7 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { cookies } from 'next/headers';
 
 export type ConnectionConfig =
@@ -13,7 +16,23 @@ const globalForSecret = globalThis as typeof globalThis & { __memmixCookieKey?: 
 
 function getCookieKey(): Buffer {
   if (!globalForSecret.__memmixCookieKey) {
-    const raw = process.env.MEMMIX_COOKIE_SECRET || crypto.randomBytes(32).toString('hex');
+    let raw = process.env.MEMMIX_COOKIE_SECRET;
+    if (!raw) {
+      if (process.env.VERCEL) {
+        throw new Error('MEMMIX_COOKIE_SECRET is required when running on Vercel.');
+      }
+      const secretFile = path.join(os.tmpdir(), '.memmix-web-cookie-secret');
+      try {
+        raw = fs.readFileSync(secretFile, 'utf8').trim();
+      } catch {
+        raw = crypto.randomBytes(32).toString('hex');
+        try {
+          fs.writeFileSync(secretFile, raw, { encoding: 'utf8', mode: 0o600 });
+        } catch {
+          // ignore if tmp is read-only
+        }
+      }
+    }
     globalForSecret.__memmixCookieKey = crypto.scryptSync(raw, 'memmix-web-cookie-v1', 32);
   }
   return globalForSecret.__memmixCookieKey;

@@ -21,9 +21,13 @@ export async function POST(req: Request) {
     }
 
     // Verify connectivity before persisting cookie
-    await listSessions(body, {});
+    const sessions = await listSessions(body, {});
 
-    const res = NextResponse.json(getPublicConnectionSummary(body));
+    const res = NextResponse.json({
+      ...getPublicConnectionSummary(body),
+      verified: true,
+      sessionCount: sessions.length,
+    });
     res.cookies.set(COOKIE_NAME, encryptConnection(body), {
       httpOnly: true,
       sameSite: 'lax',

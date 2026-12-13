@@ -200,6 +200,7 @@ export function MemmixDashboard({ initialConnection }: { initialConnection: Publ
             onClick={() => setModalOpen(true)}
             className="flex items-center gap-2 border border-[#242c38] bg-[#11161d] px-3 py-1.5 text-xs text-slate-200 transition hover:border-amber-500/50"
           >
+            <span className={`h-2 w-2 rounded-full ${listError ? 'bg-rose-400' : 'bg-emerald-400'}`} />
             {connection.mode === 'github' ? (
               <FolderGit2 className="h-3.5 w-3.5 text-amber-400" />
             ) : connection.mode === 'local' ? (
@@ -209,6 +210,16 @@ export function MemmixDashboard({ initialConnection }: { initialConnection: Publ
             )}
             <span className="font-mono text-[11px]">{connection.label}</span>
           </button>
+
+          <a
+            href="/llm.txt"
+            target="_blank"
+            rel="noreferrer"
+            title="Agent instructions (llm.txt)"
+            className="hidden border border-[#242c38] bg-[#11161d] px-2.5 py-1.5 font-mono text-[11px] text-slate-400 transition hover:border-slate-500 hover:text-slate-100 sm:inline-block"
+          >
+            llm.txt
+          </a>
 
           <button
             type="button"

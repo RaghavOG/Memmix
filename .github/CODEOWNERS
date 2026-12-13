@@ -1,0 +1,10 @@
+* @RaghavOG
+
+# Package & App owners
+/packages/core/ @RaghavOG
+/packages/cli/ @RaghavOG
+/packages/python/ @RaghavOG
+/apps/web/ @RaghavOG
+
+# CI and governance
+/.github/ @RaghavOG
