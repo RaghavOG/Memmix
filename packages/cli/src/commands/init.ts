@@ -45,7 +45,7 @@ export async function runInit(opts: { storage?: string }): Promise<void> {
   );
 
   const selectedProviders = (await p.multiselect({
-    message: 'Which AI tools do you want Memmix to sync?',
+    message: 'Which AI tools do you want Memmix to sync? (Press Space to toggle, Enter to confirm)',
     options: detections.map((d) => ({
       value: d.provider,
       label: d.displayName,

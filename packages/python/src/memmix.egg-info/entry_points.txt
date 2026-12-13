@@ -1,0 +1,3 @@
+[console_scripts]
+memmix = memmix.cli:main
+memmix-py = memmix.cli:main

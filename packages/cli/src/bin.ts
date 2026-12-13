@@ -1,5 +1,6 @@
 import { Command } from 'commander';
 import { runConfig } from './commands/config.js';
+import { runContact } from './commands/contact.js';
 import { runDoctor } from './commands/doctor.js';
 import { runExport } from './commands/export.js';
 import { runInit } from './commands/init.js';
@@ -65,6 +66,12 @@ program
   .option('-o, --out <dir>', 'Output directory', './memmix-export')
   .option('-p, --provider <provider>', 'Filter to one provider')
   .action(runExport);
+
+program
+  .command('contact')
+  .description('Show maintainer GitHub and email contact information')
+  .option('--json', 'Output JSON')
+  .action(runContact);
 
 program.addHelpCommand('help [command]', 'Display help for command');
 

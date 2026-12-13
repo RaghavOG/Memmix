@@ -1,0 +1,614 @@
+from __future__ import annotations
+
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import click
+import questionary
+from rich.console import Console
+from rich.panel import Panel
+from watchdog.events import FileSystemEventHandler
+from watchdog.observers import Observer
+
+from . import __version__
+from .config import (
+    create_default_config,
+    get_config_path,
+    get_logs_dir,
+    load_config,
+    load_sync_state,
+    save_config,
+    save_sync_state,
+)
+from .credentials import detect_credential_backend, get_secret, set_secret
+from .providers import detect_all_providers, get_provider_adapter
+from .storage import (
+    GitHubStorageAdapter,
+    MongoStorageAdapter,
+    MultiStorageAdapter,
+    PostgresStorageAdapter,
+    render_session_markdown,
+)
+from .types import ProviderId
+
+console = Console()
+
+MEMMIX_CONTACT = {
+    "author": "Raghav Singla",
+    "github": "https://github.com/RaghavOG",
+    "repository": "https://github.com/RaghavOG/Memmix",
+    "email": "04raghavsingla28@gmail.com",
+    "issues": "https://github.com/RaghavOG/Memmix/issues",
+}
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _try_gh_token() -> str | None:
+    try:
+        res = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True)
+        return res.stdout.strip() or None if res.returncode == 0 else None
+    except Exception:
+        return None
+
+
+def _build_storage(config: dict[str, Any]):
+    storage_type = config.get("storage", "github")
+    adapters = []
+
+    if "github" in storage_type:
+        gh_cfg = config.get("github") or {}
+        repo = gh_cfg.get("repo")
+        if not repo:
+            raise click.ClickException("GitHub repository is not configured. Run `memmix-py init` first.")
+        adapters.append(
+            GitHubStorageAdapter(
+                repo=repo,
+                branch=gh_cfg.get("branch", "main"),
+                token=get_secret("github_token"),
+                device_id=config["deviceId"],
+            )
+        )
+
+    if "mongodb" in storage_type:
+        uri = get_secret("mongodb_uri")
+        if not uri:
+            raise click.ClickException("MongoDB URI not found in credential store. Run `memmix-py init`.")
+        m_cfg = config.get("mongodb") or {}
+        adapters.append(
+            MongoStorageAdapter(
+                uri=uri,
+                database=m_cfg.get("database", "memmix"),
+                sessions_collection=m_cfg.get("sessionsCollection", "sessions"),
+                messages_collection=m_cfg.get("messagesCollection", "messages"),
+            )
+        )
+
+    if "postgres" in storage_type:
+        uri = get_secret("postgres_uri")
+        if not uri:
+            raise click.ClickException("PostgreSQL URI not found in credential store. Run `memmix-py init`.")
+        p_cfg = config.get("postgres") or {}
+        adapters.append(PostgresStorageAdapter(uri=uri, schema=p_cfg.get("schema", "public")))
+
+    if not adapters:
+        raise click.ClickException(f"Unsupported storage configuration: {storage_type}")
+    return adapters[0] if len(adapters) == 1 else MultiStorageAdapter(adapters)
+
+
+@click.group(context_settings={"help_option_names": ["-h", "--help"]})
+@click.version_option(__version__, "-V", "--version", prog_name="memmix")
+def cli() -> None:
+    """Memmix (Python) — Collect, redact, and sync AI coding conversations across devices."""
+
+
+@cli.command()
+@click.option("--storage", type=click.Choice(["github", "mongodb", "postgres", "github+mongodb", "github+postgres"]), default=None)
+def init(storage: str | None) -> None:
+    """Interactive first-time setup wizard."""
+    console.print(Panel.fit("[bold cyan]Memmix Setup (Python)[/bold cyan]"))
+    existing = load_config()
+    detections = detect_all_providers(existing)
+
+    summary_lines = []
+    for d in detections:
+        if d.detected:
+            summary_lines.append(f"[green]✓[/green] [bold]{d.display_name}[/bold] — {d.session_count} chats ({d.base_dir})")
+        else:
+            summary_lines.append(f"[dim]○ {d.display_name} — not detected locally[/dim]")
+    console.print(Panel("\n".join(summary_lines), title="STEP 1 OF 3 · PROVIDERS"))
+
+    selected: list[str] = questionary.checkbox(
+        "Which AI tools do you want Memmix to sync? (Space to toggle, Enter to confirm)",
+        choices=[
+            questionary.Choice(
+                title=f"{d.display_name} ({d.session_count} detected)" if d.detected else f"{d.display_name} (not found yet)",
+                value=d.provider,
+                checked=d.detected,
+            )
+            for d in detections
+        ],
+    ).ask()
+    if not selected:
+        raise click.Abort()
+
+    config = existing or create_default_config()
+    for pid in ("antigravity", "claude-code", "codex"):
+        config["providers"][pid]["enabled"] = pid in selected
+
+    for pid in selected:
+        cur_label = config["providers"][pid].get("accountLabel", "default")
+        label = questionary.text(f"Account label for {pid} (e.g. work / personal):", default=cur_label).ask()
+        if label is None:
+            raise click.Abort()
+        config["providers"][pid]["accountLabel"] = label.strip() or "default"
+
+    if not storage:
+        storage = questionary.select(
+            "STEP 2 OF 3 · STORAGE — Where should your conversations be stored?",
+            choices=[
+                questionary.Choice("Private GitHub repository (Recommended)", value="github"),
+                questionary.Choice("My own MongoDB / MongoDB Atlas", value="mongodb"),
+                questionary.Choice("My own PostgreSQL / Supabase / Neon", value="postgres"),
+                questionary.Choice("Both: GitHub + MongoDB", value="github+mongodb"),
+                questionary.Choice("Both: GitHub + PostgreSQL", value="github+postgres"),
+            ],
+            default=config.get("storage", "github"),
+        ).ask()
+        if not storage:
+            raise click.Abort()
+    config["storage"] = storage
+
+    if "github" in storage:
+        repo = questionary.text(
+            "Private GitHub repository (owner/repo):",
+            default=(config.get("github") or {}).get("repo", ""),
+            validate=lambda v: True if "/" in v else "Enter owner/repo (e.g. RaghavOG/memmix-backup)",
+        ).ask()
+        if repo is None:
+            raise click.Abort()
+        branch = questionary.text("Git branch:", default=(config.get("github") or {}).get("branch", "main")).ask()
+        if branch is None:
+            raise click.Abort()
+        config["github"] = {"repo": repo.strip(), "branch": branch.strip() or "main"}
+
+        gh_token = _try_gh_token()
+        token_to_save: str | None = None
+        if gh_token and questionary.confirm("Detected logged-in `gh` CLI token. Store it securely for Memmix?", default=True).ask():
+            token_to_save = gh_token
+        if not token_to_save:
+            pat = questionary.password("GitHub Personal Access Token (leave blank to rely on git credentials):").ask()
+            if pat and pat.strip():
+                token_to_save = pat.strip()
+        if token_to_save:
+            set_secret("github_token", token_to_save)
+
+    if "mongodb" in storage:
+        mongo_uri = questionary.password(
+            "MongoDB Connection URI:",
+            validate=lambda v: True if v.startswith("mongodb") else "Enter a valid mongodb:// or mongodb+srv:// URI",
+        ).ask()
+        if mongo_uri is None:
+            raise click.Abort()
+        db_name = questionary.text("MongoDB Database Name:", default=(config.get("mongodb") or {}).get("database", "memmix")).ask()
+        sessions_col = questionary.text("Sessions Collection:", default=(config.get("mongodb") or {}).get("sessionsCollection", "sessions")).ask()
+        config["mongodb"] = {
+            "database": (db_name or "memmix").strip(),
+            "sessionsCollection": (sessions_col or "sessions").strip(),
+            "messagesCollection": (config.get("mongodb") or {}).get("messagesCollection", "messages"),
+        }
+        set_secret("mongodb_uri", mongo_uri.strip())
+
+    if "postgres" in storage:
+        pg_uri = questionary.password(
+            "PostgreSQL / Supabase / Neon Connection URI:",
+            validate=lambda v: True if v.startswith("postgres") else "Enter a valid postgres:// or postgresql:// URI",
+        ).ask()
+        if pg_uri is None:
+            raise click.Abort()
+        schema = questionary.text("PostgreSQL Schema:", default=(config.get("postgres") or {}).get("schema", "public")).ask()
+        config["postgres"] = {"schema": (schema or "public").strip()}
+        set_secret("postgres_uri", pg_uri.strip())
+
+    default_dev = config.get("deviceId") or re.sub(r"[^a-z0-9-_]", "-", socket.gethostname().lower())
+    dev_id = questionary.text("STEP 3 OF 3 · DEVICE — Identify this machine:", default=default_dev).ask()
+    if dev_id is None:
+        raise click.Abort()
+    config["deviceId"] = dev_id.strip() or default_dev
+    config["redactSecrets"] = bool(
+        questionary.confirm("Automatically redact API keys, tokens, and DB passwords before syncing?", default=True).ask()
+    )
+
+    save_config(config)
+    console.print(f"\n[green]✓[/green] Configuration saved to [cyan]{get_config_path()}[/cyan]")
+    console.print(f"[green]✓[/green] Credentials protected with [cyan]{detect_credential_backend()}[/cyan]")
+    console.print("\nRun [bold cyan]memmix-py sync[/bold cyan] to sync your conversations now.")
+
+
+@cli.command()
+@click.option("-p", "--provider", type=click.Choice(["antigravity", "claude-code", "codex"]), default=None)
+@click.option("--json", "as_json", is_flag=True, help="Output JSON")
+def scan(provider: str | None, as_json: bool) -> None:
+    """Discover local conversations across Antigravity, Claude Code, and Codex."""
+    config = load_config()
+    results = [get_provider_adapter(provider, config).detect()] if provider else detect_all_providers(config)
+
+    enriched = []
+    for r in results:
+        adapter = get_provider_adapter(r.provider, config)
+        files = adapter.discover() if r.detected else []
+        total_bytes = sum(f.size for f in files)
+        latest = datetime.fromtimestamp(files[0].mtime_ms / 1000.0, tz=timezone.utc).isoformat() if files else None
+        enriched.append({**r.to_dict(), "totalBytes": total_bytes, "latest": latest})
+
+    if as_json:
+        click.echo(json.dumps(enriched, indent=2))
+        return
+
+    console.print("\n[bold]Memmix Local Scan (Python)[/bold]\n")
+    for item in enriched:
+        icon = "[green]✓[/green]" if item["detected"] else "[dim]○[/dim]"
+        mb = item["totalBytes"] / (1024 * 1024)
+        console.print(f"{icon} [bold]{item['display_name']}[/bold] ({item['provider']})")
+        console.print(f"  Path:     [dim]{item['base_dir']}[/dim]")
+        console.print(f"  Chats:    [cyan]{item['session_count']}[/cyan] ({mb:.2f} MB)")
+        if item["latest"]:
+            console.print(f"  Latest:   [dim]{item['latest']}[/dim]")
+        console.print("")
+
+
+def _run_sync_impl(full: bool = False, provider: str | None = None, dry_run: bool = False) -> None:
+    config = load_config()
+    if not config:
+        raise click.ClickException("No Memmix configuration found. Run `memmix-py init` first.")
+
+    state = load_sync_state()
+    provider_ids: list[ProviderId] = (
+        [provider]  # type: ignore[list-item]
+        if provider
+        else [pid for pid, pcfg in config["providers"].items() if pcfg.get("enabled")]  # type: ignore[misc]
+    )
+
+    pending = []
+    for pid in provider_ids:
+        adapter = get_provider_adapter(pid, config)
+        account_label = config["providers"].get(pid, {}).get("accountLabel", "default")
+        for f in adapter.discover():
+            prev = state["files"].get(f.file_path)
+            if not full and prev and prev.get("mtimeMs") == f.mtime_ms and prev.get("size") == f.size:
+                continue
+            pending.append((pid, f, account_label))
+
+    if not pending:
+        console.print("[green]✓ Everything is already up to date (0 changed sessions).[/green]")
+        return
+
+    console.print(f"[cyan]Found {len(pending)} new or updated session(s) to {'inspect (dry-run)' if dry_run else 'sync'}...[/cyan]")
+    if dry_run:
+        for pid, f, _ in pending[:25]:
+            console.print(f"  • [{pid}] {f.external_id}")
+        return
+
+    storage = _build_storage(config)
+    storage.connect()
+
+    synced_new = 0
+    synced_updated = 0
+    skipped = 0
+    errors: list[str] = []
+
+    try:
+        for pid, f, account_label in pending:
+            adapter = get_provider_adapter(pid, config)
+            is_update = f.file_path in state["files"]
+            try:
+                bundle = adapter.parse(f, device_id=config["deviceId"], account_label=account_label, redact=config.get("redactSecrets", True))
+                if not bundle:
+                    skipped += 1
+                    continue
+                storage.upsert_session(bundle.session)
+                storage.upsert_messages(bundle.session.id, bundle.messages)
+                state["files"][f.file_path] = {
+                    "mtimeMs": f.mtime_ms,
+                    "size": f.size,
+                    "contentHash": bundle.session.content_hash,
+                    "lastSyncedAt": _now_iso(),
+                    "sessionId": bundle.session.id,
+                }
+                if is_update:
+                    synced_updated += 1
+                else:
+                    synced_new += 1
+            except Exception as exc:
+                errors.append(f"{pid}/{f.external_id}: {exc}")
+    finally:
+        storage.close()
+
+    synced = synced_new + synced_updated
+    now = _now_iso()
+    state["lastSyncAt"] = now
+    if isinstance(storage, MultiStorageAdapter):
+        for rep in storage.reports:
+            prev_dest = state["destinations"].get(rep.adapter_name, {})
+            state["destinations"][rep.adapter_name] = {
+                "lastSuccessAt": now if rep.ok else prev_dest.get("lastSuccessAt"),
+                "lastError": None if rep.ok else rep.error,
+                "syncedCount": prev_dest.get("syncedCount", 0) + (synced if rep.ok else 0),
+            }
+    else:
+        prev_dest = state["destinations"].get(storage.name, {})
+        state["destinations"][storage.name] = {
+            "lastSuccessAt": now,
+            "syncedCount": prev_dest.get("syncedCount", 0) + synced,
+        }
+
+    save_sync_state(state)
+    get_logs_dir().mkdir(parents=True, exist_ok=True)
+    with open(get_logs_dir() / "sync.log", "a", encoding="utf-8") as lf:
+        lf.write(f"[{now}] synced={synced} skipped={skipped} errors={len(errors)} storage={storage.name}\n")
+
+    console.print(f"[green]✓ Synced {synced} session(s) ({synced_new} new, {synced_updated} updated) to [bold]{storage.name}[/bold][/green]")
+    if errors:
+        console.print(f"[yellow]⚠ {len(errors)} session(s) had errors:[/yellow]")
+        for e in errors[:10]:
+            console.print(f"  [dim]- {e}[/dim]")
+
+
+@cli.command()
+@click.option("-f", "--full", is_flag=True, help="Re-sync all sessions ignoring cursor cache")
+@click.option("-p", "--provider", type=click.Choice(["antigravity", "claude-code", "codex"]), default=None)
+@click.option("--dry-run", is_flag=True, help="Show pending sessions without writing")
+def sync(full: bool, provider: str | None, dry_run: bool) -> None:
+    """Sync new and updated conversations to your configured storage."""
+    _run_sync_impl(full=full, provider=provider, dry_run=dry_run)
+
+
+@cli.command()
+@click.option("-d", "--debounce", default=5000, show_default=True, help="Debounce delay in ms")
+def watch(debounce: int) -> None:
+    """Continuously monitor local provider logs and sync updates."""
+    config = load_config()
+    if not config:
+        raise click.ClickException("No Memmix configuration found. Run `memmix-py init` first.")
+
+    debounce_s = max(1.0, debounce / 1000.0)
+    watch_paths = [
+        str(get_provider_adapter(pid, config).get_base_dir())  # type: ignore[arg-type]
+        for pid, pcfg in config["providers"].items()
+        if pcfg.get("enabled")
+    ]
+
+    console.print("[cyan]Running initial sync before watching...[/cyan]")
+    _run_sync_impl()
+    console.print("\n[bold]Watching for conversation updates:[/bold]")
+    for wp in watch_paths:
+        console.print(f"  • [dim]{wp}[/dim]")
+    console.print(f"[dim]Debounce: {debounce}ms · Press Ctrl+C to stop[/dim]\n")
+
+    lock = threading.Lock()
+    timer_holder: dict[str, threading.Timer | None] = {"t": None}
+
+    def trigger() -> None:
+        try:
+            _run_sync_impl()
+        except Exception as exc:
+            console.print(f"[red]Watch sync failed:[/red] {exc}")
+
+    class Handler(FileSystemEventHandler):
+        def on_any_event(self, event) -> None:
+            if event.is_directory:
+                return
+            src = str(event.src_path)
+            if not (src.endswith(".jsonl") or src.endswith(".md")):
+                return
+            with lock:
+                if timer_holder["t"] is not None:
+                    timer_holder["t"].cancel()
+                t = threading.Timer(debounce_s, trigger)
+                t.daemon = True
+                t.start()
+                timer_holder["t"] = t
+
+    observer = Observer()
+    handler = Handler()
+    for wp in watch_paths:
+        if Path(wp).exists():
+            observer.schedule(handler, wp, recursive=True)
+    observer.start()
+
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        console.print("\n[dim]Stopping Memmix watcher...[/dim]")
+        observer.stop()
+    observer.join()
+
+
+@cli.command()
+def status() -> None:
+    """Show device, credential, and sync status."""
+    config = load_config()
+    if not config:
+        console.print("[yellow]Memmix is not initialized yet. Run `memmix-py init`.[/yellow]")
+        return
+
+    state = load_sync_state()
+    console.print("\n[bold]Memmix Status (Python)[/bold]\n")
+    console.print(f"Device ID:     [cyan]{config['deviceId']}[/cyan]")
+    console.print(f"Config File:   [dim]{get_config_path()}[/dim]")
+    console.print(f"Storage Mode:  [cyan]{config['storage']}[/cyan]")
+    console.print(f"Redaction:     {'[green]enabled[/green]' if config.get('redactSecrets') else '[yellow]disabled[/yellow]'}")
+    console.print(f"Last Sync:     {state.get('lastSyncAt') or '[dim]never[/dim]'}")
+    console.print(f"Tracked Files: [cyan]{len(state.get('files', {}))}[/cyan]\n")
+    console.print("[bold]Credentials:[/bold]")
+    console.print(f"  Backend:     {detect_credential_backend()}")
+    console.print(f"  GitHub PAT:  {'[green]stored[/green]' if get_secret('github_token') else '[dim]not set[/dim]'}")
+    console.print(f"  MongoDB URI: {'[green]stored[/green]' if get_secret('mongodb_uri') else '[dim]not set[/dim]'}")
+    console.print(f"  Postgres URI:{'[green]stored[/green]' if get_secret('postgres_uri') else '[dim]not set[/dim]'}\n")
+
+
+@cli.command()
+def providers() -> None:
+    """List detected AI coding tools and session counts."""
+    config = load_config()
+    results = detect_all_providers(config)
+    console.print("\n[bold]Supported AI Providers (Python)[/bold]\n")
+    for r in results:
+        enabled = config["providers"].get(r.provider, {}).get("enabled", True) if config else r.detected
+        label = config["providers"].get(r.provider, {}).get("accountLabel", "default") if config else "default"
+        icon = "[green]✓[/green]" if r.detected else "[dim]○[/dim]"
+        console.print(f"{icon} [bold]{r.display_name}[/bold] ({r.provider})")
+        console.print(f"  Detected: {'yes' if r.detected else 'no'} · Sync: {'enabled' if enabled else 'disabled'} · Account: {label}")
+        console.print(f"  Base Dir: [dim]{r.base_dir}[/dim]")
+        console.print(f"  Sessions: [cyan]{r.session_count}[/cyan]\n")
+
+
+@cli.command("config")
+@click.option("--device", default=None, help="Update device ID")
+@click.option("--redact", type=click.Choice(["true", "false"]), default=None, help="Toggle secret redaction")
+@click.option("--account", default=None, help="Update account label (e.g. antigravity=work)")
+@click.option("--reset", is_flag=True, help="Remove local config.json")
+def config_cmd(device: str | None, redact: str | None, account: str | None, reset: bool) -> None:
+    """Inspect or update Memmix configuration."""
+    if reset:
+        get_config_path().unlink(missing_ok=True)
+        console.print("[yellow]Removed Memmix config.json.[/yellow]")
+        return
+
+    config = load_config()
+    if not config:
+        raise click.ClickException("No config found. Run `memmix-py init` first.")
+
+    modified = False
+    if device:
+        config["deviceId"] = device
+        modified = True
+    if redact is not None:
+        config["redactSecrets"] = redact == "true"
+        modified = True
+    if account:
+        if "=" not in account:
+            raise click.ClickException("Use `--account provider=label`")
+        prov, label = account.split("=", 1)
+        if prov not in config["providers"]:
+            raise click.ClickException(f"Unknown provider: {prov}")
+        config["providers"][prov]["accountLabel"] = label
+        modified = True
+
+    if modified:
+        save_config(config)
+        console.print("[green]✓ Updated configuration.[/green]")
+    click.echo(json.dumps(config, indent=2))
+
+
+@cli.command()
+def doctor() -> None:
+    """Diagnose Python, Git, providers, credentials, and storage connectivity."""
+    console.print("\n[bold]Memmix Doctor (Python)[/bold]\n")
+    console.print(f"[green]✓[/green] Python {sys.version.split()[0]} (requires >=3.10)")
+
+    for tool in ("git", "gh"):
+        res = subprocess.run([tool, "--version"], capture_output=True, text=True)
+        if res.returncode == 0:
+            console.print(f"[green]✓[/green] {res.stdout.splitlines()[0].strip()}")
+        else:
+            console.print(f"[yellow]![/yellow] {tool} not found")
+
+    console.print(f"[green]✓[/green] Credential backend: {detect_credential_backend()}")
+    config = load_config()
+    if not config:
+        console.print("[yellow]![/yellow] Memmix not initialized yet (run `memmix-py init`)")
+        return
+
+    console.print(f"[green]✓[/green] Config loaded (device={config['deviceId']}, storage={config['storage']})")
+    for p in detect_all_providers(config):
+        console.print(f"{'[green]✓[/green]' if p.detected else '[dim]○[/dim]'} {p.display_name}: {p.session_count if p.detected else 'not found'}")
+
+    try:
+        adapter = _build_storage(config)
+        adapter.connect()
+        adapter.close()
+        console.print(f"[green]✓[/green] Storage connection ({adapter.name}) verified\n")
+    except Exception as exc:
+        console.print(f"[red]✗[/red] Storage connection failed: {exc}\n")
+        sys.exit(1)
+
+
+@cli.command("export")
+@click.option("-f", "--format", "fmt", type=click.Choice(["md", "json"]), default="md")
+@click.option("-o", "--out", default="./memmix-export")
+@click.option("-p", "--provider", type=click.Choice(["antigravity", "claude-code", "codex"]), default=None)
+def export_cmd(fmt: str, out: str, provider: str | None) -> None:
+    """Export local conversations to Markdown or JSON."""
+    config = load_config()
+    out_dir = Path(out).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    device_id = (config or {}).get("deviceId") or re.sub(r"[^a-z0-9-_]", "-", socket.gethostname().lower())
+    redact = (config or {}).get("redactSecrets", True)
+    pids: list[ProviderId] = [provider] if provider else ["antigravity", "claude-code", "codex"]  # type: ignore[list-item]
+
+    exported = 0
+    for pid in pids:
+        adapter = get_provider_adapter(pid, config)
+        label = (config or {}).get("providers", {}).get(pid, {}).get("accountLabel", "default")
+        for f in adapter.discover():
+            bundle = adapter.parse(f, device_id=device_id, account_label=label, redact=redact)
+            if not bundle:
+                continue
+            dest = out_dir / pid
+            dest.mkdir(parents=True, exist_ok=True)
+            safe = re.sub(r"[^a-z0-9._-]", "_", f.external_id, flags=re.IGNORECASE)
+            if fmt == "json":
+                payload = {"session": bundle.session.to_dict(), "messages": [m.to_dict() for m in bundle.messages]}
+                (dest / f"{safe}.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+            else:
+                (dest / f"{safe}.md").write_text(render_session_markdown(bundle.session, bundle.messages), encoding="utf-8")
+            exported += 1
+
+    console.print(f"[green]✓ Exported {exported} session(s) as {fmt.upper()} to [cyan]{out_dir}[/cyan][/green]")
+
+
+@cli.command()
+@click.option("--json", "as_json", is_flag=True, help="Output JSON")
+def contact(as_json: bool) -> None:
+    """Show maintainer GitHub and email contact information."""
+    if as_json:
+        click.echo(json.dumps(MEMMIX_CONTACT, indent=2))
+        return
+    console.print("\n[bold]Memmix Contact & Maintainer Info[/bold]\n")
+    console.print(f"Author:     [cyan]{MEMMIX_CONTACT['author']}[/cyan]")
+    console.print(f"GitHub:     [cyan]{MEMMIX_CONTACT['github']}[/cyan]")
+    console.print(f"Repository: [cyan]{MEMMIX_CONTACT['repository']}[/cyan]")
+    console.print(f"Email:      [cyan]{MEMMIX_CONTACT['email']}[/cyan]")
+    console.print(f"Issues:     [dim]{MEMMIX_CONTACT['issues']}[/dim]\n")
+
+
+@cli.command("help")
+@click.argument("command_name", required=False)
+@click.pass_context
+def help_cmd(ctx: click.Context, command_name: str | None) -> None:
+    """Display help for Memmix commands."""
+    parent = ctx.parent or ctx
+    if command_name:
+        cmd = cli.get_command(parent, command_name)
+        if cmd:
+            with click.Context(cmd, info_name=command_name, parent=parent) as sub_ctx:
+                click.echo(cmd.get_help(sub_ctx))
+            return
+    click.echo(parent.get_help())
+
+
+def main() -> None:
+    cli()

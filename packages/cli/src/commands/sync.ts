@@ -66,13 +66,15 @@ export async function runSync(opts: { full?: boolean; provider?: string; dryRun?
   const storage = await buildStorageAdapter(config);
   await storage.connect();
 
-  let synced = 0;
+  let syncedNew = 0;
+  let syncedUpdated = 0;
   let skipped = 0;
   const errors: string[] = [];
 
   try {
     for (const item of pending) {
       const adapter = getProviderAdapter(item.providerId, config);
+      const isUpdate = Boolean(state.files[item.file.filePath]);
       try {
         const bundle = await adapter.parse(item.file, {
           deviceId: config.deviceId,
@@ -92,7 +94,8 @@ export async function runSync(opts: { full?: boolean; provider?: string; dryRun?
           lastSyncedAt: new Date().toISOString(),
           sessionId: bundle.session.id,
         };
-        synced++;
+        if (isUpdate) syncedUpdated++;
+        else syncedNew++;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         errors.push(`${item.providerId}/${item.file.externalId}: ${msg}`);
@@ -101,6 +104,8 @@ export async function runSync(opts: { full?: boolean; provider?: string; dryRun?
   } finally {
     await storage.close();
   }
+
+  const synced = syncedNew + syncedUpdated;
 
   const now = new Date().toISOString();
   state.lastSyncAt = now;
@@ -124,7 +129,11 @@ export async function runSync(opts: { full?: boolean; provider?: string; dryRun?
   const logLine = `[${now}] synced=${synced} skipped=${skipped} errors=${errors.length} storage=${storage.name}\n`;
   await fs.appendFile(path.join(getLogsDir(), 'sync.log'), logLine, 'utf8').catch(() => undefined);
 
-  console.log(pc.green(`✓ Synced ${synced} session${synced === 1 ? '' : 's'} to ${pc.bold(storage.name)}`));
+  console.log(
+    pc.green(
+      `✓ Synced ${synced} session${synced === 1 ? '' : 's'} (${syncedNew} new, ${syncedUpdated} updated) to ${pc.bold(storage.name)}`
+    )
+  );
   if (skipped > 0) console.log(pc.dim(`  Skipped ${skipped} empty session(s).`));
   if (errors.length > 0) {
     console.warn(pc.yellow(`⚠ ${errors.length} session(s) had errors:`));

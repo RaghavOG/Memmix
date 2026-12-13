@@ -36,7 +36,11 @@ export class GitHubStorageAdapter implements StorageAdapter {
   }
 
   private getRemoteUrl(): string {
-    if (this.options.repo.startsWith('http://') || this.options.repo.startsWith('https://')) {
+    if (
+      this.options.repo.startsWith('http://') ||
+      this.options.repo.startsWith('https://') ||
+      this.options.repo.startsWith('file://')
+    ) {
       return this.options.repo.endsWith('.git') ? this.options.repo : `${this.options.repo}.git`;
     }
     return `https://github.com/${this.options.repo}.git`;

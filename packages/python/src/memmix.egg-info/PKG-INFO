@@ -1,0 +1,42 @@
+Metadata-Version: 2.4
+Name: memmix
+Version: 0.1.0
+Summary: Memmix Python CLI — Collect, redact, and sync AI coding chats from Antigravity, Claude Code, and Codex to your GitHub repo or database.
+Author-email: Raghav Singla <04raghavsingla28@gmail.com>
+License: MIT
+Project-URL: Homepage, https://github.com/RaghavOG/Memmix
+Project-URL: Repository, https://github.com/RaghavOG/Memmix
+Project-URL: Issues, https://github.com/RaghavOG/Memmix/issues
+Keywords: ai,claude-code,codex,antigravity,chat-sync,cli,memmix
+Requires-Python: >=3.10
+Description-Content-Type: text/markdown
+Requires-Dist: click>=8.1.0
+Requires-Dist: rich>=13.7.0
+Requires-Dist: questionary>=2.0.0
+Requires-Dist: watchdog>=4.0.0
+Requires-Dist: pymongo>=4.8.0
+Requires-Dist: pg8000>=1.31.0
+Provides-Extra: dev
+Requires-Dist: pytest>=8.0.0; extra == "dev"
+
+# memmix (Python Package)
+
+Python CLI with full feature & schema parity with the Node.js `memmix` package.
+
+## Install
+
+```bash
+pip install -e packages/python
+# or once published to PyPI:
+pip install memmix
+```
+
+## Run
+
+```bash
+memmix-py --help
+# or via module:
+python -m memmix --help
+```
+
+Uses the exact same `~/.memmix/config.json`, `~/.memmix/state.json`, OS credential store, GitHub backup layout, and MongoDB/PostgreSQL schemas as the Node CLI and Next.js dashboard.

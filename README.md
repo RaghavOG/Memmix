@@ -66,7 +66,21 @@ Open `http://localhost:3456`:
 | `memmix config` | View or update `~/.memmix/config.json` (`--device`, `--account`, `--redact`, `--reset`) |
 | `memmix doctor` | Diagnose Node, Git, providers, credentials, and storage connectivity |
 | `memmix export` | Export local conversations as Markdown or JSON (`--format md\|json --out ./memmix-export`) |
+| `memmix contact` | Show maintainer GitHub and email contact information |
 | `memmix help` | Display help for any command |
+
+---
+
+## Python Package (`packages/python`)
+
+Memmix also ships a full-parity Python package using the exact same `~/.memmix/` config/state, OS credential store, GitHub layout, and MongoDB/PostgreSQL schemas:
+
+```bash
+pip install -e packages/python
+memmix-py --help
+# or:
+python -m memmix --help
+```
 
 ---
 

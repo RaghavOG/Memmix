@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "memmix"
+version = "0.1.0"
+description = "Memmix Python CLI — Collect, redact, and sync AI coding chats from Antigravity, Claude Code, and Codex to your GitHub repo or database."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Raghav Singla", email = "04raghavsingla28@gmail.com" }]
+keywords = ["ai", "claude-code", "codex", "antigravity", "chat-sync", "cli", "memmix"]
+dependencies = [
+  "click>=8.1.0",
+  "rich>=13.7.0",
+  "questionary>=2.0.0",
+  "watchdog>=4.0.0",
+  "pymongo>=4.8.0",
+  "pg8000>=1.31.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0.0"]
+
+[project.urls]
+Homepage = "https://github.com/RaghavOG/Memmix"
+Repository = "https://github.com/RaghavOG/Memmix"
+Issues = "https://github.com/RaghavOG/Memmix/issues"
+
+[project.scripts]
+memmix = "memmix.cli:main"
+memmix-py = "memmix.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
