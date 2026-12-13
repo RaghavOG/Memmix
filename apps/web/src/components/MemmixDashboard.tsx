@@ -351,8 +351,25 @@ export function MemmixDashboard({
                 <Terminal className="mx-auto mb-2 h-6 w-6 text-slate-600" />
                 <p className="font-medium text-slate-300">No conversations found</p>
                 <p className="mt-1 text-slate-500">
-                  Run <code className="text-amber-400">memmix init && memmix sync</code> or connect another storage source.
+                  Run <code className="text-amber-400">memmix init && memmix sync</code> or connect your storage source.
                 </p>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  {!user && platformDbConfigured && (
+                    <Link
+                      href="/login"
+                      className="border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 font-mono text-[11px] text-amber-200 hover:bg-amber-500/20"
+                    >
+                      Sign In
+                    </Link>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setModalOpen(true)}
+                    className="border border-[#242c38] bg-[#11161d] px-3 py-1.5 font-mono text-[11px] text-slate-200 hover:border-amber-500/50"
+                  >
+                    Connect Storage
+                  </button>
+                </div>
               </div>
             )}
 

@@ -11,6 +11,11 @@ SECRET_RULES: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{10,}\b"), "[REDACTED:SLACK_TOKEN]"),
     (re.compile(r"\bhf_[A-Za-z0-9]{20,}\b"), "[REDACTED:HF_TOKEN]"),
     (re.compile(r"\bnpm_[A-Za-z0-9]{20,}\b"), "[REDACTED:NPM_TOKEN]"),
+    (re.compile(r"\bpypi-[A-Za-z0-9\-_]{20,}\b"), "[REDACTED:PYPI_TOKEN]"),
+    (re.compile(r"\bnpg_[A-Za-z0-9]{10,}\b"), "[REDACTED:NEON_SECRET]"),
+    (re.compile(r"\bsbp_[A-Za-z0-9]{20,}\b"), "[REDACTED:SUPABASE_TOKEN]"),
+    (re.compile(r"\bre_[A-Za-z0-9_]{20,}\b"), "[REDACTED:RESEND_KEY]"),
+    (re.compile(r"\bxai-[A-Za-z0-9]{20,}\b"), "[REDACTED:XAI_KEY]"),
     (
         re.compile(r"\b((?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|redis):\/\/[^:\s/@]+:)([^@\s/]+)(@[^\s'\"]+)", re.IGNORECASE),
         r"\1[REDACTED:PASSWORD]\3",
@@ -27,7 +32,7 @@ SECRET_RULES: list[tuple[re.Pattern[str], str]] = [
     ),
     (
         re.compile(
-            r"^([A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|ACCESS_KEY|PRIVATE_KEY|AUTH_KEY|CLIENT_SECRET)[A-Z0-9_]*\s*=\s*)(['\"]?)([^\r\n'\"]{8,})\2$",
+            r"^([A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|ACCESS_KEY|PRIVATE_KEY|AUTH_KEY|CLIENT_SECRET|MASTER_KEY|COOKIE_SECRET|DATABASE_URL|POSTGRES_URL|MONGODB_URI)[A-Z0-9_]*\s*=\s*)(['\"]?)([^\r\n'\"]{8,})\2$",
             re.MULTILINE,
         ),
         r"\1[REDACTED:ENV_SECRET]",

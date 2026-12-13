@@ -1,6 +1,7 @@
 {
   "name": "@memmix/core",
   "version": "0.1.0",
+  "license": "MIT",
   "description": "Core parsers, normalization schema, secret redactor, and storage adapters for Memmix.",
   "type": "module",
   "main": "./dist/index.js",

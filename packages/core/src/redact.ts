@@ -8,10 +8,15 @@ const SECRET_PATTERNS: Array<{ name: string; regex: RegExp; replacement: string 
   { name: 'google-api-key', regex: /\bAIza[0-9A-Za-z\-_]{30,}\b/g, replacement: '[REDACTED:GOOGLE_KEY]' },
   // AWS Access Keys
   { name: 'aws-access-key', regex: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, replacement: '[REDACTED:AWS_KEY]' },
-  // Slack / Discord / npm / HuggingFace tokens
+  // Slack / Discord / npm / HuggingFace / Neon / Supabase / Resend / xAI tokens
   { name: 'slack-token', regex: /\bxox[baprs]-[0-9A-Za-z-]{10,}\b/g, replacement: '[REDACTED:SLACK_TOKEN]' },
   { name: 'hf-token', regex: /\bhf_[A-Za-z0-9]{20,}\b/g, replacement: '[REDACTED:HF_TOKEN]' },
   { name: 'npm-token', regex: /\bnpm_[A-Za-z0-9]{20,}\b/g, replacement: '[REDACTED:NPM_TOKEN]' },
+  { name: 'pypi-token', regex: /\bpypi-[A-Za-z0-9\-_]{20,}\b/g, replacement: '[REDACTED:PYPI_TOKEN]' },
+  { name: 'neon-token', regex: /\bnpg_[A-Za-z0-9]{10,}\b/g, replacement: '[REDACTED:NEON_SECRET]' },
+  { name: 'supabase-token', regex: /\bsbp_[A-Za-z0-9]{20,}\b/g, replacement: '[REDACTED:SUPABASE_TOKEN]' },
+  { name: 'resend-key', regex: /\bre_[A-Za-z0-9_]{20,}\b/g, replacement: '[REDACTED:RESEND_KEY]' },
+  { name: 'xai-key', regex: /\bxai-[A-Za-z0-9]{20,}\b/g, replacement: '[REDACTED:XAI_KEY]' },
   // Database connection strings with embedded password
   {
     name: 'db-uri-password',
@@ -33,7 +38,7 @@ const SECRET_PATTERNS: Array<{ name: string; regex: RegExp; replacement: string 
   // .env-style sensitive assignments
   {
     name: 'env-secret',
-    regex: /^([A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|ACCESS_KEY|PRIVATE_KEY|AUTH_KEY|CLIENT_SECRET)[A-Z0-9_]*\s*=\s*)(['"]?)([^\r\n'"]{8,})\2$/gm,
+    regex: /^([A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|ACCESS_KEY|PRIVATE_KEY|AUTH_KEY|CLIENT_SECRET|MASTER_KEY|COOKIE_SECRET|DATABASE_URL|POSTGRES_URL|MONGODB_URI)[A-Z0-9_]*\s*=\s*)(['"]?)([^\r\n'"]{8,})\2$/gm,
     replacement: '$1[REDACTED:ENV_SECRET]',
   },
 ];
