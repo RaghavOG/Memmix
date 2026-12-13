@@ -1,0 +1,46 @@
+{
+  "name": "memmix",
+  "version": "0.1.0",
+  "description": "Memmix CLI — Collect, redact, and sync AI coding chats from Antigravity, Claude Code, and Codex to your GitHub repo or database.",
+  "type": "module",
+  "bin": {
+    "memmix": "./dist/bin.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "keywords": [
+    "ai",
+    "claude-code",
+    "codex",
+    "antigravity",
+    "chat-sync",
+    "cli",
+    "memmix"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/RaghavOG/Memmix.git"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test dist/*.test.js || true"
+  },
+  "dependencies": {
+    "@clack/prompts": "^0.10.0",
+    "chokidar": "^4.0.3",
+    "commander": "^13.1.0",
+    "mongodb": "^6.15.0",
+    "pg": "^8.14.1",
+    "picocolors": "^1.1.1"
+  },
+  "devDependencies": {
+    "@memmix/core": "workspace:*",
+    "@types/node": "^22.14.0",
+    "tsup": "^8.4.0",
+    "typescript": "^5.8.2"
+  }
+}

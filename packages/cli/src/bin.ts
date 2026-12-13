@@ -1,0 +1,74 @@
+import { Command } from 'commander';
+import { runConfig } from './commands/config.js';
+import { runDoctor } from './commands/doctor.js';
+import { runExport } from './commands/export.js';
+import { runInit } from './commands/init.js';
+import { runProviders } from './commands/providers.js';
+import { runScan } from './commands/scan.js';
+import { runStatus } from './commands/status.js';
+import { runSync } from './commands/sync.js';
+import { runWatch } from './commands/watch.js';
+
+const program = new Command();
+
+program
+  .name('memmix')
+  .description('Memmix — Collect, redact, and sync AI coding conversations across devices to your own storage.')
+  .version('0.1.0');
+
+program
+  .command('init')
+  .description('Interactive first-time setup wizard')
+  .option('--storage <type>', 'Storage destination (github, mongodb, postgres, github+mongodb, github+postgres)')
+  .action(runInit);
+
+program
+  .command('scan')
+  .description('Discover local conversations across Antigravity, Claude Code, and Codex')
+  .option('-p, --provider <provider>', 'Filter to one provider (antigravity, claude-code, codex)')
+  .option('--json', 'Output JSON')
+  .action(runScan);
+
+program
+  .command('sync')
+  .description('Sync new and updated conversations to your configured storage')
+  .option('-f, --full', 'Re-sync all sessions ignoring local cursor cache')
+  .option('-p, --provider <provider>', 'Sync only one provider')
+  .option('--dry-run', 'Show what would be synced without writing')
+  .action(runSync);
+
+program
+  .command('watch')
+  .description('Continuously monitor local provider logs and sync updates')
+  .option('-d, --debounce <ms>', 'Debounce delay in ms (default 5000)', '5000')
+  .action(runWatch);
+
+program.command('status').description('Show device, credential, and sync status').action(runStatus);
+
+program.command('providers').description('List detected AI coding tools and session counts').action(runProviders);
+
+program
+  .command('config')
+  .description('Inspect or update Memmix configuration')
+  .option('--device <id>', 'Update device ID')
+  .option('--redact <bool>', 'Enable or disable secret redaction (true|false)')
+  .option('--account <provider=label>', 'Update provider account label (e.g. antigravity=work)')
+  .option('--reset', 'Remove local config.json')
+  .action(runConfig);
+
+program.command('doctor').description('Diagnose Node, Git, providers, credentials, and storage').action(runDoctor);
+
+program
+  .command('export')
+  .description('Export local conversations to Markdown or JSON')
+  .option('-f, --format <fmt>', 'Output format: md or json', 'md')
+  .option('-o, --out <dir>', 'Output directory', './memmix-export')
+  .option('-p, --provider <provider>', 'Filter to one provider')
+  .action(runExport);
+
+program.addHelpCommand('help [command]', 'Display help for command');
+
+program.parseAsync(process.argv).catch((err) => {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exit(1);
+});

@@ -1,0 +1,250 @@
+'use client';
+
+import { Check, Database, FolderGit2, HardDrive, Lock, X } from 'lucide-react';
+import { useState } from 'react';
+
+export interface PublicConnection {
+  mode: 'local' | 'github' | 'mongodb' | 'postgres';
+  label: string;
+  repo?: string;
+  branch?: string;
+  database?: string;
+  schema?: string;
+}
+
+interface StorageModalProps {
+  open: boolean;
+  current: PublicConnection;
+  onClose: () => void;
+  onConnected: (next: PublicConnection) => void;
+}
+
+export function StorageModal({ open, current, onClose, onConnected }: StorageModalProps) {
+  const [mode, setMode] = useState<'local' | 'github' | 'mongodb' | 'postgres'>(current.mode);
+  const [repo, setRepo] = useState(current.repo || 'RaghavOG/memmix-backup');
+  const [branch, setBranch] = useState(current.branch || 'main');
+  const [token, setToken] = useState('');
+  const [mongoUri, setMongoUri] = useState('');
+  const [mongoDb, setMongoDb] = useState(current.database || 'memmix');
+  const [pgUri, setPgUri] = useState('');
+  const [pgSchema, setPgSchema] = useState(current.schema || 'public');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!open) return null;
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+
+    try {
+      const payload =
+        mode === 'local'
+          ? { mode: 'local' }
+          : mode === 'github'
+            ? { mode: 'github', repo: repo.trim(), branch: branch.trim() || 'main', token: token.trim() || undefined }
+            : mode === 'mongodb'
+              ? {
+                  mode: 'mongodb',
+                  uri: mongoUri.trim(),
+                  database: mongoDb.trim() || 'memmix',
+                  sessionsCollection: 'sessions',
+                  messagesCollection: 'messages',
+                }
+              : { mode: 'postgres', uri: pgUri.trim(), schema: pgSchema.trim() || 'public' };
+
+      const res = await fetch('/api/connection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Connection failed');
+      }
+      onConnected(data);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to connect');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-xl border border-[#242c38] bg-[#0f1318] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-[#1f2733] px-5 py-4">
+          <div>
+            <h2 className="text-base font-semibold tracking-tight text-slate-100">Connect Your Storage</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Your credentials are encrypted in an <code className="text-amber-400">httpOnly</code> session cookie—never saved on Memmix servers.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 text-slate-400 transition hover:bg-[#1a2029] hover:text-slate-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4 p-5">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {[
+              { id: 'local', label: 'Local Live', icon: HardDrive },
+              { id: 'github', label: 'GitHub Repo', icon: FolderGit2 },
+              { id: 'mongodb', label: 'MongoDB', icon: Database },
+              { id: 'postgres', label: 'PostgreSQL', icon: Database },
+            ].map((item) => {
+              const Icon = item.icon;
+              const active = mode === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setMode(item.id as typeof mode);
+                    setError(null);
+                  }}
+                  className={`flex flex-col items-start gap-1.5 border p-3 text-left text-xs transition ${
+                    active
+                      ? 'border-amber-500/60 bg-amber-500/10 text-amber-200'
+                      : 'border-[#1f2733] bg-[#0b0e12] text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  <span className="font-medium">{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {mode === 'local' && (
+            <div className="border border-[#1f2733] bg-[#0b0e12] p-4 text-xs leading-relaxed text-slate-300">
+              Reads directly from your local machine&apos;s <code className="text-amber-300">~/.gemini/antigravity</code>,{' '}
+              <code className="text-orange-300">~/.claude</code>, and <code className="text-emerald-300">~/.codex</code> directories with automatic secret redaction.
+            </div>
+          )}
+
+          {mode === 'github' && (
+            <div className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">Repository (owner/repo)</label>
+                <input
+                  value={repo}
+                  onChange={(e) => setRepo(e.target.value)}
+                  placeholder="RaghavOG/memmix-backup"
+                  required
+                  className="w-full border border-[#242c38] bg-[#080a0d] px-3 py-2 font-mono text-xs text-slate-100 outline-none focus:border-amber-500"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div className="col-span-1">
+                  <label className="mb-1 block text-xs font-medium text-slate-300">Branch</label>
+                  <input
+                    value={branch}
+                    onChange={(e) => setBranch(e.target.value)}
+                    placeholder="main"
+                    className="w-full border border-[#242c38] bg-[#080a0d] px-3 py-2 font-mono text-xs text-slate-100 outline-none focus:border-amber-500"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                    Read-only GitHub PAT <span className="text-slate-500">(required for private repos)</span>
+                  </label>
+                  <input
+                    type="password"
+                    value={token}
+                    onChange={(e) => setToken(e.target.value)}
+                    placeholder="github_pat_..."
+                    className="w-full border border-[#242c38] bg-[#080a0d] px-3 py-2 font-mono text-xs text-slate-100 outline-none focus:border-amber-500"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {mode === 'mongodb' && (
+            <div className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">MongoDB Connection URI</label>
+                <input
+                  type="password"
+                  value={mongoUri}
+                  onChange={(e) => setMongoUri(e.target.value)}
+                  placeholder="mongodb+srv://user:pass@cluster.mongodb.net"
+                  required
+                  className="w-full border border-[#242c38] bg-[#080a0d] px-3 py-2 font-mono text-xs text-slate-100 outline-none focus:border-amber-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">Database Name</label>
+                <input
+                  value={mongoDb}
+                  onChange={(e) => setMongoDb(e.target.value)}
+                  placeholder="memmix"
+                  className="w-full border border-[#242c38] bg-[#080a0d] px-3 py-2 font-mono text-xs text-slate-100 outline-none focus:border-amber-500"
+                />
+              </div>
+            </div>
+          )}
+
+          {mode === 'postgres' && (
+            <div className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">PostgreSQL / Supabase / Neon URI</label>
+                <input
+                  type="password"
+                  value={pgUri}
+                  onChange={(e) => setPgUri(e.target.value)}
+                  placeholder="postgresql://user:pass@host:5432/postgres"
+                  required
+                  className="w-full border border-[#242c38] bg-[#080a0d] px-3 py-2 font-mono text-xs text-slate-100 outline-none focus:border-amber-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">Schema</label>
+                <input
+                  value={pgSchema}
+                  onChange={(e) => setPgSchema(e.target.value)}
+                  placeholder="public"
+                  className="w-full border border-[#242c38] bg-[#080a0d] px-3 py-2 font-mono text-xs text-slate-100 outline-none focus:border-amber-500"
+                />
+              </div>
+            </div>
+          )}
+
+          {error && (
+            <div className="border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">{error}</div>
+          )}
+
+          <div className="flex items-center justify-between border-t border-[#1f2733] pt-4">
+            <span className="flex items-center gap-1.5 text-[11px] text-slate-500">
+              <Lock className="h-3.5 w-3.5" /> Zero server persistence
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="border border-[#242c38] px-3 py-1.5 text-xs text-slate-300 hover:bg-[#161c24]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={loading}
+                className="flex items-center gap-1.5 bg-amber-500 px-4 py-1.5 text-xs font-semibold text-black transition hover:bg-amber-400 disabled:opacity-50"
+              >
+                <Check className="h-3.5 w-3.5" />
+                {loading ? 'Verifying...' : 'Connect Source'}
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
