@@ -3,8 +3,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 const SESSION_COOKIE = 'memmix_session';
 
 export function middleware(req: NextRequest) {
-  const dbConfigured = Boolean(process.env.DATABASE_URL || process.env.POSTGRES_URL);
-  if (!dbConfigured) {
+  const requireAuth = Boolean(process.env.VERCEL || process.env.DATABASE_URL || process.env.POSTGRES_URL);
+  if (!requireAuth) {
     return NextResponse.next();
   }
 

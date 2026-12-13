@@ -14,9 +14,10 @@ export const dynamic = 'force-dynamic';
 
 export default async function DashboardPage() {
   const platformDbConfigured = isPlatformDbConfigured();
+  const isHosted = Boolean(process.env.VERCEL);
   const user = await getCurrentUser().catch(() => null);
 
-  if (platformDbConfigured && !user) {
+  if ((isHosted || platformDbConfigured) && !user) {
     redirect('/login?next=/dashboard');
   }
 
