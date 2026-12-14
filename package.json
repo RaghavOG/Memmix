@@ -5,7 +5,7 @@
   "license": "MIT",
   "description": "Memmix — A unified hub for all your AI coding conversations across Antigravity, Claude Code, and OpenAI Codex.",
   "scripts": {
-    "build": "pnpm -r --filter ./packages/* build && pnpm --filter @memmix/web build",
+    "build": "pnpm --filter @memmix/core build && pnpm --filter memmix build && pnpm --filter @memmix/web build",
     "build:packages": "pnpm --filter @memmix/core build && pnpm --filter memmix build",
     "dev:web": "pnpm --filter @memmix/web dev",
     "cli": "node packages/cli/dist/bin.js",
