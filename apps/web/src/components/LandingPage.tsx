@@ -57,15 +57,15 @@ const FAQS = [
   },
   {
     q: 'Does Memmix prevent Claude Code from deleting chats after 30 days?',
-    a: 'Yes. Claude Code purges local transcripts after 30 days by default. Syncing with Memmix archives every turn, tool call, and branch into your GitHub repo or database permanently.',
+    a: 'Yes. Claude Code purges local transcripts after 30 days by default. Syncing with Memmix archives every turn, compaction summary, tool call, and branch into your GitHub repo or database permanently.',
   },
   {
     q: 'Can I continue an Antigravity or Gemini chat inside Claude Code or Codex?',
-    a: 'Yes. Run `memmix handoff --from antigravity --to claude-code --launch` (or `--to codex`). Memmix writes a valid DAG-linked Claude Code JSONL or Codex rollout file and resumes it directly.',
+    a: 'Yes. Run `memmix handoff --from antigravity --to claude-code --launch` (or `--to codex`). Memmix preserves all user prompts and clean assistant responses, strips tool/thinking noise by default, and writes a native resumable session file.',
   },
   {
-    q: 'How are my API keys and database credentials protected?',
-    a: 'Before any transcript leaves your machine, Memmix redacts API keys, GitHub/PyPI/Neon tokens, private keys, and DB URI passwords. Dashboard storage credentials are encrypted per-record using HKDF-SHA256 + AES-256-GCM bound to your user ID.',
+    q: 'How are my GitHub repo and database credentials protected?',
+    a: 'Before leaving your laptop, the CLI scrubs API keys, tokens, and DB URI passwords. On the dashboard, you can grant read-only access to just your backup repo with the Memmix GitHub App—or store encrypted database URIs using per-record HKDF-SHA256 + AES-256-GCM.',
   },
 ];
 
@@ -73,16 +73,33 @@ const LANDING_JSON_LD = {
   '@context': 'https://schema.org',
   '@graph': [
     {
+      '@type': 'Person',
+      '@id': 'https://raghavsingla.tech/#person',
+      name: 'Raghav Singla',
+      url: 'https://raghavsingla.tech',
+      email: '04raghavsingla28@gmail.com',
+      sameAs: ['https://github.com/RaghavOG'],
+    },
+    {
+      '@type': 'Organization',
+      '@id': 'https://memmix.raghavsingla.tech/#org',
+      name: 'Memmix',
+      url: 'https://memmix.raghavsingla.tech',
+      logo: 'https://memmix.raghavsingla.tech/icon.svg',
+      founder: { '@id': 'https://raghavsingla.tech/#person' },
+      sameAs: [
+        'https://www.npmjs.com/package/memmix',
+        'https://pypi.org/project/memmix/',
+      ],
+    },
+    {
       '@type': 'WebSite',
+      '@id': 'https://memmix.raghavsingla.tech/#website',
       name: 'Memmix',
       url: 'https://memmix.raghavsingla.tech',
       description: 'Unified archive and cross-provider handoff hub for AI coding conversations.',
-      author: {
-        '@type': 'Person',
-        name: 'Raghav Singla',
-        url: 'https://raghavsingla.tech',
-        sameAs: ['https://github.com/RaghavOG'],
-      },
+      publisher: { '@id': 'https://memmix.raghavsingla.tech/#org' },
+      author: { '@id': 'https://raghavsingla.tech/#person' },
     },
     {
       '@type': 'SoftwareApplication',
@@ -90,17 +107,15 @@ const LANDING_JSON_LD = {
       applicationCategory: 'DeveloperApplication',
       operatingSystem: 'Windows, macOS, Linux',
       url: 'https://memmix.raghavsingla.tech',
+      downloadUrl: 'https://www.npmjs.com/package/memmix',
       softwareVersion: '0.1.2',
       offers: {
         '@type': 'Offer',
         price: '0',
         priceCurrency: 'USD',
       },
-      author: {
-        '@type': 'Person',
-        name: 'Raghav Singla',
-        url: 'https://raghavsingla.tech',
-      },
+      publisher: { '@id': 'https://memmix.raghavsingla.tech/#org' },
+      author: { '@id': 'https://raghavsingla.tech/#person' },
     },
     {
       '@type': 'FAQPage',
@@ -294,8 +309,11 @@ export function LandingPage({
                 How It Works · 3 Minutes
               </div>
               <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-100">
-                Sync every laptop into one searchable archive
+                How does Memmix sync every laptop into one searchable archive?
               </h2>
+              <p className="mt-2 max-w-2xl text-xs leading-relaxed text-slate-400">
+                Memmix scans local Antigravity, Claude Code, and OpenAI Codex logs on each device, scrubs secrets locally, and pushes incremental diffs to your own GitHub repo or database in three steps.
+              </p>
             </div>
             <Link href="/dashboard" className="font-mono text-xs text-amber-300 hover:underline">
               Already synced? Open Dashboard →
@@ -308,7 +326,7 @@ export function LandingPage({
                 <span className="font-mono text-xs font-bold text-amber-400">STEP 01</span>
                 <Terminal className="h-4 w-4 text-slate-500" />
               </div>
-              <h3 className="text-sm font-semibold text-slate-100">Install & Initialize CLI</h3>
+              <h3 className="text-sm font-semibold text-slate-100">1. How do I install and initialize the CLI?</h3>
               <p className="mt-2 text-xs leading-relaxed text-slate-400">
                 Install <code className="text-amber-300">npm i -g memmix</code> (or <code className="text-amber-300">pip install memmix</code>) on each laptop and run <code className="text-slate-200">memmix init</code>. Label each device (<code className="text-slate-300">dell-home</code>, <code className="text-slate-300">mac-work</code>) and account.
               </p>
@@ -319,7 +337,7 @@ export function LandingPage({
                 <span className="font-mono text-xs font-bold text-emerald-400">STEP 02</span>
                 <FolderGit2 className="h-4 w-4 text-slate-500" />
               </div>
-              <h3 className="text-sm font-semibold text-slate-100">Pick Your Own Storage</h3>
+              <h3 className="text-sm font-semibold text-slate-100">2. Where are my AI coding chats stored?</h3>
               <p className="mt-2 text-xs leading-relaxed text-slate-400">
                 Store versioned Markdown + JSONL in a <strong className="text-slate-200">private GitHub repo</strong>, query fast in <strong className="text-slate-200">MongoDB / PostgreSQL</strong>, or sync to both. Only changed chats are uploaded.
               </p>
@@ -330,9 +348,9 @@ export function LandingPage({
                 <span className="font-mono text-xs font-bold text-sky-400">STEP 03</span>
                 <Database className="h-4 w-4 text-slate-500" />
               </div>
-              <h3 className="text-sm font-semibold text-slate-100">Search, Inspect & Handoff</h3>
+              <h3 className="text-sm font-semibold text-slate-100">3. How do I browse and hand off across agents?</h3>
               <p className="mt-2 text-xs leading-relaxed text-slate-400">
-                Sign in, paste your read-only GitHub PAT or DB URI (encrypted with HKDF + AES-256-GCM), and browse tool calls, thinking blocks, and artifacts—or move chats between agents with <code className="text-slate-200">memmix handoff</code>.
+                Sign in, connect your backup repo via the 1-click <strong className="text-slate-200">GitHub App</strong> (or paste an encrypted DB URI), and browse threads—or continue chats across tools with <code className="text-slate-200">memmix handoff</code>.
               </p>
             </div>
           </div>
@@ -379,10 +397,10 @@ export function LandingPage({
           </div>
           <div className="grid gap-6 text-xs leading-relaxed text-slate-400 md:grid-cols-3">
             <div>
-              <h4 className="font-semibold text-slate-200">1. Private GitHub Repo (PAT)</h4>
+              <h4 className="font-semibold text-slate-200">1. Private GitHub Repo (GitHub App or PAT)</h4>
               <p className="mt-1">
-                GitHub requires a token for private repos (otherwise it returns <code className="text-rose-300">404</code>). Go to{' '}
-                <code className="text-slate-300">GitHub → Settings → Developer settings → Fine-grained tokens</code>, select your backup repo (e.g. <code className="text-slate-300">memmix-backup</code>), and grant <strong className="text-slate-200">Contents: Read-only</strong>.
+                Click <strong className="text-slate-200">Connect GitHub</strong> inside the dashboard to authorize <strong className="text-slate-200">Contents: Read-only</strong> access to only your backup repo—or create a{' '}
+                <code className="text-slate-300">Fine-grained PAT</code> with read-only Contents permission.
               </p>
             </div>
             <div>
@@ -440,6 +458,12 @@ export function LandingPage({
             </Link>
             <a href="/llms.txt" target="_blank" rel="noreferrer" className="hover:text-slate-300">
               llms.txt
+            </a>
+            <a href="https://www.npmjs.com/package/memmix" target="_blank" rel="noreferrer" className="hover:text-slate-300">
+              npm
+            </a>
+            <a href="https://pypi.org/project/memmix/" target="_blank" rel="noreferrer" className="hover:text-slate-300">
+              PyPI
             </a>
             <a href="https://github.com/RaghavOG" target="_blank" rel="noreferrer" className="hover:text-slate-300">
               GitHub
