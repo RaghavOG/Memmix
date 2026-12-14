@@ -13,6 +13,8 @@ export interface HandoffOptions {
   targetProvider: ProviderId;
   cwd?: string;
   maxMessages?: number;
+  includeTools?: boolean;
+  includeThinking?: boolean;
 }
 
 export interface HandoffResult {
@@ -30,10 +32,10 @@ export function encodeClaudeProjectPath(cwd: string): string {
   return cwd.replace(/[^a-zA-Z0-9]/g, '-');
 }
 
-function formatMessageForHandoff(m: NormalizedMessage): string {
+function formatMessageForHandoff(m: NormalizedMessage, includeTools = false): string {
   const parts: string[] = [];
   if (m.content?.trim()) parts.push(m.content.trim());
-  if (m.toolCalls && m.toolCalls.length > 0) {
+  if (includeTools && m.toolCalls && m.toolCalls.length > 0) {
     const toolSummary = m.toolCalls
       .map((tc) => `- Tool \`${tc.name}\`${tc.status ? ` (${tc.status})` : ''}`)
       .join('\n');
@@ -42,8 +44,98 @@ function formatMessageForHandoff(m: NormalizedMessage): string {
   return parts.join('\n\n').trim();
 }
 
-export function buildHandoffMarkdown(session: NormalizedSession, messages: NormalizedMessage[], maxMessages = 60): string {
-  const slice = messages.length > maxMessages ? messages.slice(-maxMessages) : messages;
+function isPureToolWrapper(m: NormalizedMessage): boolean {
+  if (m.role === 'tool') return true;
+  if (m.content.trim()) return false;
+  return Boolean(m.toolCalls && m.toolCalls.length > 0);
+}
+
+export interface HandoffSelection {
+  latestCompactionSummary?: NormalizedMessage;
+  allUserPrompts: NormalizedMessage[];
+  conversationMessages: NormalizedMessage[];
+  totalSourceMessages: number;
+}
+
+export function selectHandoffMessages(
+  messages: NormalizedMessage[],
+  maxMessages = 80,
+  options: { includeTools?: boolean; includeThinking?: boolean } = {}
+): HandoffSelection {
+  const includeTools = options.includeTools ?? false;
+  const includeThinking = options.includeThinking ?? false;
+
+  const compactionSummaries = messages.filter(
+    (m) => m.role === 'system' && m.content.startsWith('[Compaction Summary]')
+  );
+  const latestCompactionSummary =
+    compactionSummaries.length > 0 ? compactionSummaries[compactionSummaries.length - 1] : undefined;
+
+  const filtered: NormalizedMessage[] = [];
+  for (const m of messages) {
+    if (!includeTools && isPureToolWrapper(m)) continue;
+    if (m.role === 'system') continue;
+    const text = m.content.trim();
+    if (!text && !(includeTools && m.toolCalls?.length) && !(includeThinking && m.thinking?.trim())) {
+      continue;
+    }
+    const cleaned: NormalizedMessage = {
+      ...m,
+      thinking: includeThinking ? m.thinking : undefined,
+      toolCalls: includeTools ? m.toolCalls : undefined,
+    };
+    const prev = filtered[filtered.length - 1];
+    if (prev && prev.role === cleaned.role && prev.content.trim() === cleaned.content.trim() && !cleaned.toolCalls) {
+      continue;
+    }
+    filtered.push(cleaned);
+  }
+
+  const allUserPrompts = filtered.filter((m) => m.role === 'user' && m.content.trim().length > 0);
+
+  let conversationMessages: NormalizedMessage[];
+  if (filtered.length <= maxMessages) {
+    conversationMessages = filtered;
+  } else {
+    // Keep ALL user prompts + each user prompt's paired final assistant reply, filling remainder from recent turns
+    const keepIds = new Set<string>();
+    for (let i = 0; i < filtered.length; i++) {
+      if (filtered[i].role === 'user') {
+        keepIds.add(filtered[i].id);
+        let lastAssistantIdx = -1;
+        for (let j = i + 1; j < filtered.length && filtered[j].role !== 'user'; j++) {
+          if (filtered[j].role === 'assistant' && filtered[j].content.trim()) {
+            lastAssistantIdx = j;
+          }
+        }
+        if (lastAssistantIdx !== -1) {
+          keepIds.add(filtered[lastAssistantIdx].id);
+        }
+      }
+    }
+    const tailBudget = Math.max(20, maxMessages - keepIds.size);
+    for (const m of filtered.slice(-tailBudget)) {
+      keepIds.add(m.id);
+    }
+    conversationMessages = filtered.filter((m) => keepIds.has(m.id));
+  }
+
+  return {
+    latestCompactionSummary,
+    allUserPrompts,
+    conversationMessages,
+    totalSourceMessages: messages.length,
+  };
+}
+
+export function buildHandoffMarkdown(
+  session: NormalizedSession,
+  messages: NormalizedMessage[],
+  maxMessages = 80,
+  options: { includeTools?: boolean; includeThinking?: boolean; totalSourceMessages?: number } = {}
+): string {
+  const selection = selectHandoffMessages(messages, maxMessages, options);
+  const totalCount = options.totalSourceMessages ?? messages.length;
   const header = [
     `# Memmix Cross-Provider Handoff`,
     '',
@@ -53,7 +145,8 @@ export function buildHandoffMarkdown(session: NormalizedSession, messages: Norma
     `- **Original Session ID:** \`${session.externalId}\``,
     session.projectPath ? `- **Original Project:** \`${session.projectPath}\`` : '',
     session.gitBranch ? `- **Branch:** \`${session.gitBranch}\`` : '',
-    `- **Messages Included:** ${slice.length} of ${messages.length}`,
+    `- **User Prompts Preserved:** ${selection.allUserPrompts.length} of ${selection.allUserPrompts.length}`,
+    `- **Transcript Messages:** ${selection.conversationMessages.length} conversational turns (filtered from ${totalCount} raw events)`,
     '',
     '---',
     '',
@@ -61,15 +154,43 @@ export function buildHandoffMarkdown(session: NormalizedSession, messages: Norma
     .filter(Boolean)
     .join('\n');
 
-  const body = renderSessionMarkdown(session, slice);
-  return `${header}\n${body}`;
+  const sections: string[] = [header];
+
+  if (selection.latestCompactionSummary) {
+    sections.push('## Latest Compaction Summary\n');
+    sections.push(selection.latestCompactionSummary.content.replace(/^\[Compaction Summary\]\s*/i, '').trim());
+    sections.push('\n---\n');
+  }
+
+  if (selection.allUserPrompts.length > 0) {
+    sections.push(`## All User Prompts (${selection.allUserPrompts.length})\n`);
+    selection.allUserPrompts.forEach((u, idx) => {
+      const singleLine = u.content.trim().replace(/\s+/g, ' ');
+      const preview = singleLine.length > 500 ? `${singleLine.slice(0, 500)}...` : singleLine;
+      sections.push(`${idx + 1}. **${u.createdAt}** — ${preview}`);
+    });
+    sections.push('\n---\n');
+  }
+
+  const body = renderSessionMarkdown(session, selection.conversationMessages, {
+    includeTools: options.includeTools ?? false,
+    includeThinking: options.includeThinking ?? false,
+  });
+  sections.push(body);
+  return sections.join('\n');
 }
 
 export async function performHandoff(options: HandoffOptions): Promise<HandoffResult> {
   const { bundle, targetProvider } = options;
   const { session, messages } = bundle;
   const maxMessages = options.maxMessages ?? 80;
-  const selectedMessages = messages.length > maxMessages ? messages.slice(-maxMessages) : messages;
+  const includeTools = options.includeTools ?? false;
+  const includeThinking = options.includeThinking ?? false;
+  const selection = selectHandoffMessages(messages, maxMessages, { includeTools, includeThinking });
+  const selectedMessages = [
+    ...(selection.latestCompactionSummary ? [selection.latestCompactionSummary] : []),
+    ...selection.conversationMessages,
+  ];
 
   let resolvedCwd = process.cwd();
   if (options.cwd) {
@@ -88,7 +209,11 @@ export async function performHandoff(options: HandoffOptions): Promise<HandoffRe
   const handoffDir = path.join(getMemmixHome(), 'handoffs');
   await fs.mkdir(handoffDir, { recursive: true });
   const handoffMarkdownPath = path.join(handoffDir, `${newSessionId}.md`);
-  const handoffMd = buildHandoffMarkdown(session, selectedMessages, maxMessages);
+  const handoffMd = buildHandoffMarkdown(session, messages, maxMessages, {
+    includeTools,
+    includeThinking,
+    totalSourceMessages: messages.length,
+  });
   await fs.writeFile(handoffMarkdownPath, handoffMd, 'utf8');
 
   const promptText = `Continue our previous ${session.provider} conversation ("${session.title}"). Read the full handoff transcript at ${handoffMarkdownPath} if needed and pick up right where we left off.`;
@@ -125,7 +250,7 @@ export async function performHandoff(options: HandoffOptions): Promise<HandoffRe
 
     let parentUuid = rootUuid;
     for (const msg of selectedMessages) {
-      const formatted = formatMessageForHandoff(msg);
+      const formatted = formatMessageForHandoff(msg, includeTools);
       if (!formatted) continue;
       const role = msg.role === 'user' ? 'user' : 'assistant';
       const uuid = crypto.randomUUID();
@@ -195,7 +320,7 @@ export async function performHandoff(options: HandoffOptions): Promise<HandoffRe
     );
 
     for (const msg of selectedMessages) {
-      const formatted = formatMessageForHandoff(msg);
+      const formatted = formatMessageForHandoff(msg, includeTools);
       if (!formatted) continue;
       const role = msg.role === 'user' ? 'user' : 'assistant';
       const contentType = role === 'user' ? 'input_text' : 'output_text';

@@ -22,10 +22,19 @@ interface ClaudeContentBlock {
   input?: unknown;
   tool_use_id?: string;
   content?: unknown;
+  source?: { media_type?: string; type?: string };
 }
 
 interface ClaudeLine {
   type?: string;
+  subtype?: string;
+  customTitle?: string;
+  isCompactSummary?: boolean;
+  compactMetadata?: {
+    trigger?: string;
+    preTokens?: number;
+    postTokens?: number;
+  };
   uuid?: string;
   parentUuid?: string | null;
   timestamp?: string;
@@ -44,6 +53,40 @@ interface ClaudeLine {
     };
   };
   [key: string]: unknown;
+}
+
+const IGNORED_RECORD_TYPES = new Set([
+  'summary',
+  'file-history-snapshot',
+  'file-history-delta',
+  'api-request',
+  'api-request-route',
+  'api-request-shape',
+  'api-request-blob',
+  'relocated',
+  'attachment',
+  'data-flow-records',
+  'last-prompt',
+  'agent-name',
+  'tools-used',
+  'bridge-session',
+  'pr-link',
+  'queue-operation',
+  'derived-from',
+  'atis-latch',
+]);
+
+function serializeToolResultContent(raw: unknown): string {
+  if (typeof raw === 'string') return raw;
+  if (!Array.isArray(raw)) return '';
+  const sanitized = raw.map((item) => {
+    if (item && typeof item === 'object' && (item as { type?: string }).type === 'image') {
+      const media = (item as { source?: { media_type?: string } }).source?.media_type || 'image';
+      return { type: 'image', omitted: `[base64 ${media} omitted]` };
+    }
+    return item;
+  });
+  return JSON.stringify(sanitized, null, 2);
 }
 
 export class ClaudeCodeProvider implements ProviderAdapter {
@@ -126,6 +169,7 @@ export class ClaudeCodeProvider implements ProviderAdapter {
     let projectPath = file.projectPath;
     let gitBranch: string | undefined;
     let primaryModel: string | undefined;
+    let customTitle: string | undefined;
     let firstUserPrompt: string | undefined;
     let totalInput = 0;
     let totalOutput = 0;
@@ -135,14 +179,40 @@ export class ClaudeCodeProvider implements ProviderAdapter {
       const line = lines[i];
       if (line.cwd) projectPath = line.cwd;
       if (line.gitBranch) gitBranch = line.gitBranch;
-      if (line.type === 'summary' || line.type === 'file-history-snapshot') continue;
+      if (line.type === 'custom-title' && typeof line.customTitle === 'string' && line.customTitle.trim()) {
+        customTitle = line.customTitle.trim();
+        continue;
+      }
+      if (line.type && IGNORED_RECORD_TYPES.has(line.type)) continue;
+
+      if (line.type === 'system' && line.subtype === 'compact_boundary') {
+        const meta = line.compactMetadata;
+        const details = meta
+          ? `${meta.trigger || 'auto'}: ${meta.preTokens ?? '?'} → ${meta.postTokens ?? '?'} tokens`
+          : 'context compacted';
+        messages.push({
+          id: line.uuid || `${sessionId}#${i}`,
+          sessionId,
+          sequenceIndex: messages.length,
+          parentId: line.parentUuid || undefined,
+          role: 'system',
+          content: `[Compaction Boundary · ${details}]`,
+          createdAt: line.timestamp || new Date(file.mtimeMs).toISOString(),
+        });
+        continue;
+      }
+
+      if (line.type === 'system' && !line.message?.content) continue;
+      if (line.type && line.type !== 'user' && line.type !== 'assistant' && line.type !== 'system') continue;
 
       const msg = line.message;
-      const rawRole = (msg?.role || line.type || 'assistant').toLowerCase();
-      const role = rawRole === 'user' ? 'user' : rawRole === 'system' ? 'system' : 'assistant';
+      const isCompactSummary = Boolean(line.isCompactSummary);
+      const rawRole = isCompactSummary ? 'system' : (msg?.role || line.type || 'assistant').toLowerCase();
+      let role: NormalizedMessage['role'] =
+        rawRole === 'user' ? 'user' : rawRole === 'system' ? 'system' : 'assistant';
 
-      let textParts: string[] = [];
-      let thinkingParts: string[] = [];
+      const textParts: string[] = [];
+      const thinkingParts: string[] = [];
       const toolCalls: NormalizedToolCall[] = [];
 
       if (typeof msg?.content === 'string') {
@@ -160,12 +230,7 @@ export class ClaudeCodeProvider implements ProviderAdapter {
               input: block.input,
             });
           } else if (block.type === 'tool_result') {
-            const outputText =
-              typeof block.content === 'string'
-                ? block.content
-                : Array.isArray(block.content)
-                  ? JSON.stringify(block.content, null, 2)
-                  : '';
+            const outputText = serializeToolResultContent(block.content);
             toolCalls.push({
               id: block.tool_use_id,
               name: 'tool_result',
@@ -175,13 +240,21 @@ export class ClaudeCodeProvider implements ProviderAdapter {
         }
       }
 
-      const content = sanitizeText(textParts.join('\n\n'), { redact: options.redact });
+      let content = sanitizeText(textParts.join('\n\n'), { redact: options.redact });
+      if (isCompactSummary && content.trim()) {
+        content = `[Compaction Summary]\n\n${content}`;
+      }
       const thinking =
         thinkingParts.length > 0 ? sanitizeText(thinkingParts.join('\n\n'), { redact: options.redact }) : undefined;
 
       if (!content && !thinking && toolCalls.length === 0) continue;
 
-      if (role === 'user' && !firstUserPrompt && content.trim()) {
+      // Pure tool_result wrappers in Claude Code use role="user" with empty text; tag them as "tool"
+      if (role === 'user' && !content.trim() && !thinking && toolCalls.length > 0) {
+        role = 'tool';
+      }
+
+      if (role === 'user' && !isCompactSummary && !firstUserPrompt && content.trim()) {
         firstUserPrompt = content;
       }
       if (msg?.model && !primaryModel) {
@@ -216,7 +289,7 @@ export class ClaudeCodeProvider implements ProviderAdapter {
 
     const startedAt = messages[0].createdAt;
     const lastMessageAt = messages[messages.length - 1].createdAt;
-    const title = deriveTitle(firstUserPrompt, `Claude Code ${file.externalId.slice(0, 8)}`);
+    const title = customTitle || deriveTitle(firstUserPrompt, `Claude Code ${file.externalId.slice(0, 8)}`);
     const contentHash = sha256(JSON.stringify({ messagesCount: messages.length, lastMessageAt }));
 
     const session: NormalizedSession = {

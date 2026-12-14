@@ -16,6 +16,44 @@ from ..types import (
 from .utils import decode_claude_project_dir, derive_title, iso_from_mtime, read_jsonl_lines, sha256
 
 
+_IGNORED_RECORD_TYPES = {
+    "summary",
+    "file-history-snapshot",
+    "file-history-delta",
+    "api-request",
+    "api-request-route",
+    "api-request-shape",
+    "api-request-blob",
+    "relocated",
+    "attachment",
+    "data-flow-records",
+    "last-prompt",
+    "agent-name",
+    "tools-used",
+    "bridge-session",
+    "pr-link",
+    "queue-operation",
+    "derived-from",
+    "atis-latch",
+}
+
+
+def _serialize_tool_result_content(raw: object) -> str:
+    if isinstance(raw, str):
+        return raw
+    if not isinstance(raw, list):
+        return ""
+    cleaned = []
+    for item in raw:
+        if isinstance(item, dict) and item.get("type") == "image":
+            src = item.get("source") if isinstance(item.get("source"), dict) else {}
+            media = src.get("media_type") or "image"
+            cleaned.append({"type": "image", "omitted": f"[base64 {media} omitted]"})
+        else:
+            cleaned.append(item)
+    return json.dumps(cleaned, indent=2)
+
+
 class ClaudeCodeProvider:
     id = "claude-code"
     display_name = "Claude Code"
@@ -82,6 +120,7 @@ class ClaudeCodeProvider:
         project_path = file.project_path
         git_branch: str | None = None
         primary_model: str | None = None
+        custom_title: str | None = None
         first_user_prompt: str | None = None
         total_in = total_out = total_cache = 0
 
@@ -90,11 +129,41 @@ class ClaudeCodeProvider:
                 project_path = str(line["cwd"])
             if line.get("gitBranch"):
                 git_branch = str(line["gitBranch"])
-            if line.get("type") in ("summary", "file-history-snapshot"):
+            rec_type = line.get("type")
+            if rec_type == "custom-title" and isinstance(line.get("customTitle"), str) and line["customTitle"].strip():
+                custom_title = line["customTitle"].strip()
+                continue
+            if rec_type in _IGNORED_RECORD_TYPES:
+                continue
+
+            if rec_type == "system" and line.get("subtype") == "compact_boundary":
+                meta = line.get("compactMetadata") if isinstance(line.get("compactMetadata"), dict) else {}
+                details = (
+                    f"{meta.get('trigger') or 'auto'}: {meta.get('preTokens', '?')} → {meta.get('postTokens', '?')} tokens"
+                    if meta
+                    else "context compacted"
+                )
+                messages.append(
+                    NormalizedMessage(
+                        id=str(line.get("uuid") or f"{session_id}#{i}"),
+                        session_id=session_id,
+                        sequence_index=len(messages),
+                        parent_id=line.get("parentUuid"),
+                        role="system",
+                        content=f"[Compaction Boundary · {details}]",
+                        created_at=str(line.get("timestamp") or iso_from_mtime(file.mtime_ms)),
+                    )
+                )
                 continue
 
             msg = line.get("message") if isinstance(line.get("message"), dict) else {}
-            raw_role = str(msg.get("role") or line.get("type") or "assistant").lower()
+            if rec_type == "system" and not msg.get("content"):
+                continue
+            if rec_type and rec_type not in ("user", "assistant", "system"):
+                continue
+
+            is_compact_summary = bool(line.get("isCompactSummary"))
+            raw_role = "system" if is_compact_summary else str(msg.get("role") or rec_type or "assistant").lower()
             role = "user" if raw_role == "user" else "system" if raw_role == "system" else "assistant"
 
             text_parts: list[str] = []
@@ -122,8 +191,7 @@ class ClaudeCodeProvider:
                             )
                         )
                     elif btype == "tool_result":
-                        out_raw = block.get("content")
-                        out_text = out_raw if isinstance(out_raw, str) else json.dumps(out_raw, indent=2) if isinstance(out_raw, list) else ""
+                        out_text = _serialize_tool_result_content(block.get("content"))
                         tool_calls.append(
                             NormalizedToolCall(
                                 id=block.get("tool_use_id"),
@@ -133,11 +201,16 @@ class ClaudeCodeProvider:
                         )
 
             content = sanitize_text("\n\n".join(text_parts), redact=redact)
+            if is_compact_summary and content.strip():
+                content = f"[Compaction Summary]\n\n{content}"
             thinking = sanitize_text("\n\n".join(thinking_parts), redact=redact) if thinking_parts else None
             if not content and not thinking and not tool_calls:
                 continue
 
-            if role == "user" and not first_user_prompt and content.strip():
+            if role == "user" and not content.strip() and not thinking and tool_calls:
+                role = "tool"
+
+            if role == "user" and not is_compact_summary and not first_user_prompt and content.strip():
                 first_user_prompt = content
             if msg.get("model") and not primary_model:
                 primary_model = str(msg["model"])
@@ -173,7 +246,7 @@ class ClaudeCodeProvider:
 
         started_at = messages[0].created_at
         last_msg_at = messages[-1].created_at
-        title = derive_title(first_user_prompt, f"Claude Code {file.external_id[:8]}")
+        title = custom_title or derive_title(first_user_prompt, f"Claude Code {file.external_id[:8]}")
         content_hash = sha256(json.dumps({"messagesCount": len(messages), "lastMessageAt": last_msg_at}))
 
         session = NormalizedSession(

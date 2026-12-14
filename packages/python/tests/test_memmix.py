@@ -93,3 +93,88 @@ def test_cross_provider_handoff(monkeypatch):
         assert len(cx_files) == 1
         cx_parsed = CodexProvider().parse(cx_files[0], device_id="laptop", account_label="default", redact=True)
         assert cx_parsed is not None and len(cx_parsed.messages) == 2
+
+
+def test_claude_parser_and_clean_handoff(monkeypatch):
+    import json
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        monkeypatch.setenv("MEMMIX_HOME", str(root / ".memmix"))
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(root / ".claude"))
+
+        proj = root / ".claude" / "projects" / "proj-1"
+        proj.mkdir(parents=True)
+        (proj / "sess-1.jsonl").write_text(
+            "\n".join(
+                [
+                    json.dumps({"type": "custom-title", "customTitle": "Build Agent Harness"}),
+                    json.dumps(
+                        {
+                            "type": "user",
+                            "uuid": "u1",
+                            "message": {"role": "user", "content": "First requirement: build the 9 core pillars."},
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "type": "assistant",
+                            "uuid": "a1",
+                            "message": {
+                                "role": "assistant",
+                                "content": [
+                                    {"type": "thinking", "thinking": "Secret internal thought"},
+                                    {"type": "text", "text": "I implemented the 9 core pillars."},
+                                    {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}},
+                                ],
+                            },
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "type": "user",
+                            "uuid": "u2",
+                            "message": {
+                                "role": "user",
+                                "content": [
+                                    {
+                                        "type": "tool_result",
+                                        "tool_use_id": "t1",
+                                        "content": [
+                                            {
+                                                "type": "image",
+                                                "source": {"type": "base64", "media_type": "image/jpeg", "data": "HUGE_B64"},
+                                            }
+                                        ],
+                                    }
+                                ],
+                            },
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "type": "user",
+                            "uuid": "u3",
+                            "isCompactSummary": True,
+                            "message": {"role": "user", "content": "Summary of earlier work on Agent Harness."},
+                        }
+                    ),
+                ]
+            ),
+            encoding="utf-8",
+        )
+
+        provider = ClaudeCodeProvider()
+        files = provider.discover()
+        parsed = provider.parse(files[0], device_id="dev", account_label="acc", redact=True)
+        assert parsed is not None
+        assert parsed.session.title == "Build Agent Harness"
+
+        res = perform_handoff(parsed, "antigravity", cwd=str(root))
+        md = Path(res.target_file_path).read_text(encoding="utf-8")
+        assert "First requirement: build the 9 core pillars." in md
+        assert "I implemented the 9 core pillars." in md
+        assert "Summary of earlier work on Agent Harness." in md
+        assert "Secret internal thought" not in md
+        assert "HUGE_B64" not in md
+        assert "Tool: <code>tool_result</code>" not in md

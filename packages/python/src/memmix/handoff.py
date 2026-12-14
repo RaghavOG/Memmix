@@ -31,11 +31,11 @@ def encode_claude_project_path(cwd: str) -> str:
     return re.sub(r"[^a-zA-Z0-9]", "-", cwd)
 
 
-def _format_message_for_handoff(m: NormalizedMessage) -> str:
+def _format_message_for_handoff(m: NormalizedMessage, include_tools: bool = False) -> str:
     parts: list[str] = []
     if m.content and m.content.strip():
         parts.append(m.content.strip())
-    if m.tool_calls:
+    if include_tools and m.tool_calls:
         tool_summary = "\n".join(
             f"- Tool `{tc.name}`{f' ({tc.status})' if tc.status else ''}" for tc in m.tool_calls
         )
@@ -43,8 +43,105 @@ def _format_message_for_handoff(m: NormalizedMessage) -> str:
     return "\n\n".join(parts).strip()
 
 
-def build_handoff_markdown(session: NormalizedSession, messages: list[NormalizedMessage], max_messages: int = 60) -> str:
-    sliced = messages[-max_messages:] if len(messages) > max_messages else messages
+def _is_pure_tool_wrapper(m: NormalizedMessage) -> bool:
+    if m.role == "tool":
+        return True
+    if m.content.strip():
+        return False
+    return bool(m.tool_calls)
+
+
+def select_handoff_messages(
+    messages: list[NormalizedMessage],
+    max_messages: int = 80,
+    include_tools: bool = False,
+    include_thinking: bool = False,
+) -> dict[str, object]:
+    summaries = [m for m in messages if m.role == "system" and m.content.startswith("[Compaction Summary]")]
+    latest_summary = summaries[-1] if summaries else None
+
+    filtered: list[NormalizedMessage] = []
+    for m in messages:
+        if not include_tools and _is_pure_tool_wrapper(m):
+            continue
+        if m.role == "system":
+            continue
+        text = m.content.strip()
+        if not text and not (include_tools and m.tool_calls) and not (include_thinking and m.thinking and m.thinking.strip()):
+            continue
+        cleaned = NormalizedMessage(
+            id=m.id,
+            session_id=m.session_id,
+            sequence_index=m.sequence_index,
+            parent_id=m.parent_id,
+            role=m.role,
+            content=m.content,
+            thinking=m.thinking if include_thinking else None,
+            model=m.model,
+            input_tokens=m.input_tokens,
+            output_tokens=m.output_tokens,
+            cache_read_tokens=m.cache_read_tokens,
+            tool_calls=m.tool_calls if include_tools else None,
+            created_at=m.created_at,
+        )
+        if (
+            filtered
+            and filtered[-1].role == cleaned.role
+            and filtered[-1].content.strip() == cleaned.content.strip()
+            and not cleaned.tool_calls
+        ):
+            continue
+        filtered.append(cleaned)
+
+    all_user_prompts = [m for m in filtered if m.role == "user" and m.content.strip()]
+
+    if len(filtered) <= max_messages:
+        conversation = filtered
+    else:
+        keep_ids: set[str] = set()
+        for i, msg in enumerate(filtered):
+            if msg.role == "user":
+                keep_ids.add(msg.id)
+                last_assistant_id: str | None = None
+                for j in range(i + 1, len(filtered)):
+                    if filtered[j].role == "user":
+                        break
+                    if filtered[j].role == "assistant" and filtered[j].content.strip():
+                        last_assistant_id = filtered[j].id
+                if last_assistant_id:
+                    keep_ids.add(last_assistant_id)
+        tail_budget = max(20, max_messages - len(keep_ids))
+        for m in filtered[-tail_budget:]:
+            keep_ids.add(m.id)
+        conversation = [m for m in filtered if m.id in keep_ids]
+
+    return {
+        "latest_summary": latest_summary,
+        "all_user_prompts": all_user_prompts,
+        "conversation": conversation,
+        "total_source": len(messages),
+    }
+
+
+def build_handoff_markdown(
+    session: NormalizedSession,
+    messages: list[NormalizedMessage],
+    max_messages: int = 80,
+    include_tools: bool = False,
+    include_thinking: bool = False,
+    total_source_messages: int | None = None,
+) -> str:
+    selection = select_handoff_messages(
+        messages,
+        max_messages=max_messages,
+        include_tools=include_tools,
+        include_thinking=include_thinking,
+    )
+    latest_summary: NormalizedMessage | None = selection["latest_summary"]  # type: ignore[assignment]
+    all_user_prompts: list[NormalizedMessage] = selection["all_user_prompts"]  # type: ignore[assignment]
+    conversation: list[NormalizedMessage] = selection["conversation"]  # type: ignore[assignment]
+    total_count = total_source_messages if total_source_messages is not None else len(messages)
+
     header_lines = [
         "# Memmix Cross-Provider Handoff",
         "",
@@ -57,8 +154,38 @@ def build_handoff_markdown(session: NormalizedSession, messages: list[Normalized
         header_lines.append(f"- **Original Project:** `{session.project_path}`")
     if session.git_branch:
         header_lines.append(f"- **Branch:** `{session.git_branch}`")
-    header_lines.extend([f"- **Messages Included:** {len(sliced)} of {len(messages)}", "", "---", ""])
-    return "\n".join(header_lines) + "\n" + render_session_markdown(session, sliced)
+    header_lines.extend(
+        [
+            f"- **User Prompts Preserved:** {len(all_user_prompts)} of {len(all_user_prompts)}",
+            f"- **Transcript Messages:** {len(conversation)} conversational turns (filtered from {total_count} raw events)",
+            "",
+            "---",
+            "",
+        ]
+    )
+
+    sections = ["\n".join(header_lines)]
+    if latest_summary is not None:
+        sections.append("## Latest Compaction Summary\n")
+        sections.append(re.sub(r"^\[Compaction Summary\]\s*", "", latest_summary.content, flags=re.IGNORECASE).strip())
+        sections.append("\n---\n")
+
+    if all_user_prompts:
+        sections.append(f"## All User Prompts ({len(all_user_prompts)})\n")
+        for idx, u in enumerate(all_user_prompts, 1):
+            single = re.sub(r"\s+", " ", u.content.strip())
+            preview = f"{single[:500]}..." if len(single) > 500 else single
+            sections.append(f"{idx}. **{u.created_at}** — {preview}")
+        sections.append("\n---\n")
+
+    body = render_session_markdown(
+        session,
+        conversation,
+        include_tools=include_tools,
+        include_thinking=include_thinking,
+    )
+    sections.append(body)
+    return "\n".join(sections)
 
 
 def perform_handoff(
@@ -66,10 +193,20 @@ def perform_handoff(
     target_provider: ProviderId,
     cwd: str | None = None,
     max_messages: int = 80,
+    include_tools: bool = False,
+    include_thinking: bool = False,
 ) -> HandoffResult:
     session = bundle.session
     messages = bundle.messages
-    selected = messages[-max_messages:] if len(messages) > max_messages else messages
+    selection = select_handoff_messages(
+        messages,
+        max_messages=max_messages,
+        include_tools=include_tools,
+        include_thinking=include_thinking,
+    )
+    latest_summary: NormalizedMessage | None = selection["latest_summary"]  # type: ignore[assignment]
+    conversation: list[NormalizedMessage] = selection["conversation"]  # type: ignore[assignment]
+    selected: list[NormalizedMessage] = ([latest_summary] if latest_summary else []) + conversation
     if cwd:
         resolved_cwd = str(Path(cwd).resolve())
     elif session.project_path and Path(session.project_path).is_dir():
@@ -81,7 +218,14 @@ def perform_handoff(
     handoff_dir = get_memmix_home() / "handoffs"
     handoff_dir.mkdir(parents=True, exist_ok=True)
     handoff_md_path = handoff_dir / f"{new_session_id}.md"
-    handoff_md = build_handoff_markdown(session, selected, max_messages=max_messages)
+    handoff_md = build_handoff_markdown(
+        session,
+        messages,
+        max_messages=max_messages,
+        include_tools=include_tools,
+        include_thinking=include_thinking,
+        total_source_messages=len(messages),
+    )
     handoff_md_path.write_text(handoff_md, encoding="utf-8")
 
     prompt_text = (
@@ -122,7 +266,7 @@ def perform_handoff(
 
         parent_uuid = root_uuid
         for msg in selected:
-            formatted = _format_message_for_handoff(msg)
+            formatted = _format_message_for_handoff(msg, include_tools=include_tools)
             if not formatted:
                 continue
             role = "user" if msg.role == "user" else "assistant"
@@ -187,7 +331,7 @@ def perform_handoff(
         ]
 
         for msg in selected:
-            formatted = _format_message_for_handoff(msg)
+            formatted = _format_message_for_handoff(msg, include_tools=include_tools)
             if not formatted:
                 continue
             role = "user" if msg.role == "user" else "assistant"

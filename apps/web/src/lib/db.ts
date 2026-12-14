@@ -82,6 +82,16 @@ export async function ensurePlatformSchema(): Promise<void> {
         );
 
         CREATE INDEX IF NOT EXISTS idx_platform_audit_created ON platform_audit_logs(created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS platform_github_installations (
+          installation_id BIGINT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES platform_users(id) ON DELETE CASCADE,
+          account_login TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_platform_gh_install_user ON platform_github_installations(user_id);
       `);
     })().catch((err) => {
       globalForDb.__memmixSchemaReady = undefined;

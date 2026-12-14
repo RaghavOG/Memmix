@@ -18,7 +18,10 @@ function buildMaskedTarget(conn: ConnectionConfig): { label: string; maskedTarge
     case 'local':
       return { label: 'Local Live Providers', maskedTarget: 'local://~/.gemini,~/.claude,~/.codex' };
     case 'github':
-      return { label: `GitHub · ${conn.repo}`, maskedTarget: `${conn.repo}@${conn.branch}` };
+      return {
+        label: `GitHub · ${conn.repo}`,
+        maskedTarget: conn.installationId ? `${conn.repo}@${conn.branch} (GitHub App)` : `${conn.repo}@${conn.branch}`,
+      };
     case 'mongodb':
       return { label: `MongoDB · ${conn.database}`, maskedTarget: maskSecretUri(conn.uri) };
     case 'postgres':
@@ -154,4 +157,47 @@ export async function activateUserConnection(userId: string, connectionId: strin
 export async function deleteUserConnection(userId: string, connectionId: string): Promise<void> {
   await ensurePlatformSchema();
   await getPool().query(`DELETE FROM platform_connections WHERE id = $1 AND user_id = $2`, [connectionId, userId]);
+}
+
+export async function saveUserGitHubInstallation(
+  userId: string,
+  installationId: number,
+  accountLogin?: string | null
+): Promise<void> {
+  await ensurePlatformSchema();
+  await getPool().query(
+    `INSERT INTO platform_github_installations (installation_id, user_id, account_login, updated_at)
+     VALUES ($1, $2, $3, NOW())
+     ON CONFLICT (installation_id)
+     DO UPDATE SET user_id = EXCLUDED.user_id, account_login = COALESCE(EXCLUDED.account_login, platform_github_installations.account_login), updated_at = NOW()`,
+    [installationId, userId, accountLogin ?? null]
+  );
+}
+
+export async function listUserGitHubInstallations(
+  userId: string
+): Promise<Array<{ installationId: number; accountLogin: string | null }>> {
+  if (!isPlatformDbConfigured()) return [];
+  await ensurePlatformSchema();
+  const { rows } = await getPool().query(
+    `SELECT installation_id, account_login
+     FROM platform_github_installations
+     WHERE user_id = $1
+     ORDER BY updated_at DESC`,
+    [userId]
+  );
+  return rows.map((r) => ({
+    installationId: Number(r.installation_id),
+    accountLogin: r.account_login ? String(r.account_login) : null,
+  }));
+}
+
+export async function userHasGitHubInstallation(userId: string, installationId: number): Promise<boolean> {
+  if (!isPlatformDbConfigured()) return false;
+  await ensurePlatformSchema();
+  const { rows } = await getPool().query(
+    `SELECT 1 FROM platform_github_installations WHERE user_id = $1 AND installation_id = $2 LIMIT 1`,
+    [userId, installationId]
+  );
+  return rows.length > 0;
 }

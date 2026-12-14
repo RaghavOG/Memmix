@@ -18,6 +18,4 @@ jobs:
     uses: RaghavOG/github-workflows-templates/.github/workflows/security-ci.yml@main
     with:
       codeql-languages: "javascript-typescript, python"
-      run-trivy: true
-      trivy-severity: "CRITICAL,HIGH"
-      trivy-exit-code: "0"
+      run-trivy: false

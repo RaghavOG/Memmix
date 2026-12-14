@@ -1,6 +1,17 @@
 import type { NormalizedMessage, NormalizedSession } from '../types.js';
 
-export function renderSessionMarkdown(session: NormalizedSession, messages: NormalizedMessage[]): string {
+export interface MarkdownRenderOptions {
+  includeTools?: boolean;
+  includeThinking?: boolean;
+}
+
+export function renderSessionMarkdown(
+  session: NormalizedSession,
+  messages: NormalizedMessage[],
+  options: MarkdownRenderOptions = {}
+): string {
+  const includeTools = options.includeTools ?? true;
+  const includeThinking = options.includeThinking ?? true;
   const lines: string[] = [];
   lines.push(`# ${session.title}`);
   lines.push('');
@@ -26,7 +37,7 @@ export function renderSessionMarkdown(session: NormalizedSession, messages: Norm
     }
     lines.push('');
 
-    if (msg.thinking) {
+    if (includeThinking && msg.thinking) {
       lines.push('<details>');
       lines.push('<summary>Thinking</summary>');
       lines.push('');
@@ -42,7 +53,7 @@ export function renderSessionMarkdown(session: NormalizedSession, messages: Norm
       lines.push('');
     }
 
-    if (msg.toolCalls && msg.toolCalls.length > 0) {
+    if (includeTools && msg.toolCalls && msg.toolCalls.length > 0) {
       for (const tc of msg.toolCalls) {
         lines.push('<details>');
         lines.push(`<summary>Tool: <code>${tc.name}</code>${tc.status ? ` (${tc.status})` : ''}</summary>`);

@@ -136,6 +136,15 @@ export function MemmixDashboard({
   }, [selectedId]);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('github')) {
+      setModalInitialMode('github');
+      setModalOpen(true);
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, []);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === '/' && document.activeElement?.tagName !== 'INPUT') {
         e.preventDefault();

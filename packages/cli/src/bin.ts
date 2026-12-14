@@ -78,8 +78,10 @@ program
   .option('--to <provider>', 'Target provider (claude-code, codex, antigravity)')
   .option('-s, --session <idOrQuery>', 'Source session ID or title substring')
   .option('--cwd <dir>', 'Working directory for target session')
-  .option('-l, --limit <n>', 'Max recent messages to include', '80')
+  .option('-l, --limit <n>', 'Max recent conversational turns to include', '80')
   .option('--launch', 'Immediately launch the target CLI resume command')
+  .option('--include-tools', 'Include raw tool call and tool output blocks in handoff')
+  .option('--include-thinking', 'Include assistant thinking blocks in handoff')
   .action(runHandoff);
 
 program

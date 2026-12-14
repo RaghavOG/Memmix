@@ -5,7 +5,12 @@ import json
 from ..types import NormalizedMessage, NormalizedSession
 
 
-def render_session_markdown(session: NormalizedSession, messages: list[NormalizedMessage]) -> str:
+def render_session_markdown(
+    session: NormalizedSession,
+    messages: list[NormalizedMessage],
+    include_tools: bool = True,
+    include_thinking: bool = True,
+) -> str:
     lines: list[str] = [
         f"# {session.title}",
         "",
@@ -35,13 +40,13 @@ def render_session_markdown(session: NormalizedSession, messages: list[Normalize
             lines.append(f"*Model: `{msg.model}`*")
         lines.append("")
 
-        if msg.thinking:
+        if include_thinking and msg.thinking:
             lines.extend(["<details>", "<summary>Thinking</summary>", "", "```text", msg.thinking, "```", "</details>", ""])
 
         if msg.content:
             lines.extend([msg.content, ""])
 
-        if msg.tool_calls:
+        if include_tools and msg.tool_calls:
             for tc in msg.tool_calls:
                 status_part = f" ({tc.status})" if tc.status else ""
                 lines.extend(["<details>", f"<summary>Tool: <code>{tc.name}</code>{status_part}</summary>", ""])

@@ -9,7 +9,7 @@ import {
 } from '@/lib/connection';
 import { listSessions } from '@/lib/data-source';
 import { isPlatformDbConfigured } from '@/lib/db';
-import { saveEncryptedUserConnection } from '@/lib/user-connections';
+import { saveEncryptedUserConnection, userHasGitHubInstallation } from '@/lib/user-connections';
 
 function isPrivateOrLocalHostname(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
@@ -83,6 +83,16 @@ export async function POST(req: Request) {
     const validationError = validateConnectionInput(body);
     if (validationError) {
       return NextResponse.json({ error: validationError }, { status: 400 });
+    }
+
+    if (body.mode === 'github' && body.installationId) {
+      if (!user) {
+        return NextResponse.json({ error: 'Authentication required for GitHub App installations.' }, { status: 401 });
+      }
+      const allowed = await userHasGitHubInstallation(user.id, Number(body.installationId));
+      if (!allowed) {
+        return NextResponse.json({ error: 'GitHub App installation does not belong to this account.' }, { status: 403 });
+      }
     }
 
     const sessions = await listSessions(body, {});

@@ -11,6 +11,7 @@ import {
 import { MongoClient } from 'mongodb';
 import { Pool } from 'pg';
 import type { ConnectionConfig } from './connection';
+import { resolveGitHubAuthToken } from './github-app';
 
 export interface SessionListFilters {
   q?: string;
@@ -128,9 +129,10 @@ export async function listSessions(conn: ConnectionConfig, filters: SessionListF
   }
 
   if (conn.mode === 'github') {
+    const ghToken = await resolveGitHubAuthToken(conn);
     const items = await githubFetchJson<Array<{ name: string; path: string; type: string }>>(
       `https://api.github.com/repos/${conn.repo}/contents/index/devices?ref=${encodeURIComponent(conn.branch)}`,
-      conn.token
+      ghToken
     );
     const jsonFiles = items.filter((i) => i.type === 'file' && i.name.endsWith('.json'));
     const allEntries: SessionSummary[] = [];
@@ -138,7 +140,7 @@ export async function listSessions(conn: ConnectionConfig, filters: SessionListF
     for (const file of jsonFiles) {
       const raw = await githubFetchText(
         `https://api.github.com/repos/${conn.repo}/contents/${file.path}?ref=${encodeURIComponent(conn.branch)}`,
-        conn.token
+        ghToken
       );
       const entries = JSON.parse(raw) as SessionIndexEntry[];
       for (const e of entries) {
@@ -262,19 +264,20 @@ export async function getSessionDetail(
   }
 
   if (conn.mode === 'github') {
+    const ghToken = await resolveGitHubAuthToken(conn);
     const [provider, deviceId, ...rest] = sessionId.split(':');
     const externalId = rest.join(':').replace(/[^a-z0-9._-]/gi, '_');
     const relDir = `devices/${deviceId}/${provider}/${externalId}`;
 
     const sessionRaw = await githubFetchText(
       `https://api.github.com/repos/${conn.repo}/contents/${relDir}/session.json?ref=${encodeURIComponent(conn.branch)}`,
-      conn.token
+      ghToken
     );
     const parsedSession = JSON.parse(sessionRaw) as NormalizedSession & { artifactFiles?: string[] };
 
     const messagesRaw = await githubFetchText(
       `https://api.github.com/repos/${conn.repo}/contents/${relDir}/messages.jsonl?ref=${encodeURIComponent(conn.branch)}`,
-      conn.token
+      ghToken
     );
     const messages: NormalizedMessage[] = messagesRaw
       .split(/\r?\n/)
@@ -286,7 +289,7 @@ export async function getSessionDetail(
       for (const fname of parsedSession.artifactFiles) {
         const content = await githubFetchText(
           `https://api.github.com/repos/${conn.repo}/contents/${relDir}/artifacts/${fname}?ref=${encodeURIComponent(conn.branch)}`,
-          conn.token
+          ghToken
         ).catch(() => null);
         if (content !== null) artifacts.push({ filename: fname, content });
       }

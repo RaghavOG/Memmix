@@ -45,6 +45,8 @@ export async function runHandoff(opts: {
   cwd?: string;
   limit?: string;
   launch?: boolean;
+  includeTools?: boolean;
+  includeThinking?: boolean;
 }): Promise<void> {
   const config = await loadConfig();
   const deviceId = config?.deviceId || os.hostname().toLowerCase().replace(/[^a-z0-9-_]/g, '-');
@@ -135,6 +137,8 @@ export async function runHandoff(opts: {
     targetProvider,
     cwd: targetCwd,
     maxMessages: opts.limit ? Number(opts.limit) : 80,
+    includeTools: Boolean(opts.includeTools),
+    includeThinking: Boolean(opts.includeThinking),
   });
 
   const copied = await copyToClipboard(result.promptText);

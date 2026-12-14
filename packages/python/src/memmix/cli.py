@@ -633,6 +633,8 @@ def _run_handoff_impl(
     cwd: str | None,
     limit: int,
     launch: bool,
+    include_tools: bool = False,
+    include_thinking: bool = False,
 ) -> None:
     config = load_config()
     device_id = (config or {}).get("deviceId") or re.sub(r"[^a-z0-9-_]", "-", socket.gethostname().lower())
@@ -698,7 +700,14 @@ def _run_handoff_impl(
         raise click.ClickException("Selected session had no parseable messages.")
 
     target_cwd = str(Path(cwd or bundle.session.project_path or Path.cwd()).resolve())
-    res = perform_handoff(bundle, to_provider, cwd=target_cwd, max_messages=limit)  # type: ignore[arg-type]
+    res = perform_handoff(
+        bundle,
+        to_provider,  # type: ignore[arg-type]
+        cwd=target_cwd,
+        max_messages=limit,
+        include_tools=include_tools,
+        include_thinking=include_thinking,
+    )
     copied = _copy_to_clipboard(res.prompt_text)
 
     console.print(f"\n[green]✓ Cross-provider handoff ready ({res.source_provider} → {res.target_provider})[/green]")
@@ -723,11 +732,13 @@ def _run_handoff_impl(
 @click.option("--to", "to_provider", type=click.Choice(["antigravity", "claude-code", "codex"]), default=None)
 @click.option("-s", "--session", "session_query", default=None, help="Source session ID or title substring")
 @click.option("--cwd", default=None, help="Working directory for target session")
-@click.option("-l", "--limit", default=80, show_default=True, help="Max recent messages to include")
+@click.option("-l", "--limit", default=80, show_default=True, help="Max recent conversational turns to include")
 @click.option("--launch", is_flag=True, help="Immediately launch the target CLI resume command")
-def handoff_cmd(from_provider, to_provider, session_query, cwd, limit, launch) -> None:
+@click.option("--include-tools", is_flag=True, help="Include raw tool calls and tool results in handoff")
+@click.option("--include-thinking", is_flag=True, help="Include assistant thinking blocks in handoff")
+def handoff_cmd(from_provider, to_provider, session_query, cwd, limit, launch, include_tools, include_thinking) -> None:
     """Copy & continue a chat from one AI tool (e.g. Antigravity) inside another (e.g. Claude Code or Codex)."""
-    _run_handoff_impl(from_provider, to_provider, session_query, cwd, limit, launch)
+    _run_handoff_impl(from_provider, to_provider, session_query, cwd, limit, launch, include_tools, include_thinking)
 
 
 @cli.command("continue")
@@ -735,11 +746,13 @@ def handoff_cmd(from_provider, to_provider, session_query, cwd, limit, launch) -
 @click.option("--to", "to_provider", type=click.Choice(["antigravity", "claude-code", "codex"]), default=None)
 @click.option("-s", "--session", "session_query", default=None, help="Source session ID or title substring")
 @click.option("--cwd", default=None, help="Working directory for target session")
-@click.option("-l", "--limit", default=80, show_default=True, help="Max recent messages to include")
+@click.option("-l", "--limit", default=80, show_default=True, help="Max recent conversational turns to include")
 @click.option("--launch", is_flag=True, help="Immediately launch the target CLI resume command")
-def continue_cmd(from_provider, to_provider, session_query, cwd, limit, launch) -> None:
+@click.option("--include-tools", is_flag=True, help="Include raw tool calls and tool results in handoff")
+@click.option("--include-thinking", is_flag=True, help="Include assistant thinking blocks in handoff")
+def continue_cmd(from_provider, to_provider, session_query, cwd, limit, launch, include_tools, include_thinking) -> None:
     """Alias for `memmix-py handoff`."""
-    _run_handoff_impl(from_provider, to_provider, session_query, cwd, limit, launch)
+    _run_handoff_impl(from_provider, to_provider, session_query, cwd, limit, launch, include_tools, include_thinking)
 
 
 def _open_dashboard_impl(url: str | None, local: bool, print_only: bool) -> None:

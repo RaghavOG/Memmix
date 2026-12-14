@@ -8,7 +8,7 @@ import { getActiveUserConnection } from './user-connections';
 
 export type ConnectionConfig =
   | { mode: 'local' }
-  | { mode: 'github'; repo: string; branch: string; token?: string }
+  | { mode: 'github'; repo: string; branch: string; token?: string; installationId?: number }
   | { mode: 'mongodb'; uri: string; database: string; sessionsCollection: string; messagesCollection: string }
   | { mode: 'postgres'; uri: string; schema: string };
 
@@ -90,6 +90,7 @@ export function getPublicConnectionSummary(conn: ConnectionConfig): {
   label: string;
   repo?: string;
   branch?: string;
+  installationId?: number;
   database?: string;
   schema?: string;
 } {
@@ -97,7 +98,13 @@ export function getPublicConnectionSummary(conn: ConnectionConfig): {
     case 'local':
       return { mode: 'local', label: 'Local Live Providers' };
     case 'github':
-      return { mode: 'github', label: `GitHub · ${conn.repo}`, repo: conn.repo, branch: conn.branch };
+      return {
+        mode: 'github',
+        label: `GitHub · ${conn.repo}`,
+        repo: conn.repo,
+        branch: conn.branch,
+        installationId: conn.installationId,
+      };
     case 'mongodb':
       return { mode: 'mongodb', label: `MongoDB · ${conn.database}`, database: conn.database };
     case 'postgres':

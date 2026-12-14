@@ -102,3 +102,86 @@ test('performHandoff converts Antigravity chat into valid Claude Code and Codex 
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });
+
+test('performHandoff excludes tool/thinking noise and preserves all early user prompts', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'memmix-handoff-clean-'));
+  const prevMemmix = process.env.MEMMIX_HOME;
+  const prevClaude = process.env.CLAUDE_CONFIG_DIR;
+  process.env.MEMMIX_HOME = path.join(tmpRoot, '.memmix');
+  process.env.CLAUDE_CONFIG_DIR = path.join(tmpRoot, '.claude');
+
+  try {
+    const projectDir = path.join(tmpRoot, '.claude', 'projects', 'proj-1');
+    fs.mkdirSync(projectDir, { recursive: true });
+    const jsonlPath = path.join(projectDir, 'sess-1.jsonl');
+    fs.writeFileSync(
+      jsonlPath,
+      [
+        JSON.stringify({ type: 'custom-title', customTitle: 'Build Agent Harness' }),
+        JSON.stringify({
+          type: 'user',
+          uuid: 'u1',
+          message: { role: 'user', content: 'First requirement: build the 9 core pillars.' },
+        }),
+        JSON.stringify({
+          type: 'assistant',
+          uuid: 'a1',
+          message: {
+            role: 'assistant',
+            content: [
+              { type: 'thinking', thinking: 'Secret internal chain of thought' },
+              { type: 'text', text: 'I implemented the 9 core pillars.' },
+              { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls' } },
+            ],
+          },
+        }),
+        JSON.stringify({
+          type: 'user',
+          uuid: 'u2',
+          message: {
+            role: 'user',
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: 't1',
+                content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'SUPER_LONG_BASE64' } }],
+              },
+            ],
+          },
+        }),
+        JSON.stringify({
+          type: 'user',
+          uuid: 'u3',
+          isCompactSummary: true,
+          message: { role: 'user', content: 'Summary of earlier work on Agent Harness.' },
+        }),
+      ].join('\n'),
+      'utf8'
+    );
+
+    const provider = new ClaudeCodeProvider();
+    const discovered = await provider.discover();
+    const parsed = await provider.parse(discovered[0], { deviceId: 'dev', accountLabel: 'acc', redact: true });
+    assert.ok(parsed);
+    assert.equal(parsed.session.title, 'Build Agent Harness');
+
+    const res = await performHandoff({
+      bundle: parsed,
+      targetProvider: 'antigravity',
+      cwd: tmpRoot,
+    });
+    const md = fs.readFileSync(res.targetFilePath, 'utf8');
+    assert.ok(md.includes('First requirement: build the 9 core pillars.'));
+    assert.ok(md.includes('I implemented the 9 core pillars.'));
+    assert.ok(md.includes('Summary of earlier work on Agent Harness.'));
+    assert.ok(!md.includes('Secret internal chain of thought'));
+    assert.ok(!md.includes('SUPER_LONG_BASE64'));
+    assert.ok(!md.includes('Tool: <code>tool_result</code>'));
+  } finally {
+    if (prevMemmix === undefined) delete process.env.MEMMIX_HOME;
+    else process.env.MEMMIX_HOME = prevMemmix;
+    if (prevClaude === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = prevClaude;
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
