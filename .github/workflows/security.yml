@@ -1,12 +1,7 @@
 name: Security Scan
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-  schedule:
-    - cron: "0 6 * * 1"
+  workflow_dispatch: # Paused automatic runs until Code Scanning is enabled on GitHub repo settings
 
 permissions:
   actions: read
