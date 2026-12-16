@@ -115,10 +115,14 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3456/robots.txt)" = "200"
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3456/sitemap.xml)" = "200"
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3456/llms.txt)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3456/icon.svg)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3456/opengraph-image)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3456/manifest.webmanifest)" = "200"
 
           # Protected API must reject unauthenticated requests
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3456/api/sessions)" = "401"
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3456/api/admin/stats)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3456/api/github/repos)" = "401"
 
           # Protected /dashboard must redirect unauthenticated browsers to /login
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3456/dashboard)" = "307"

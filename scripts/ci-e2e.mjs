@@ -30,19 +30,34 @@ fs.writeFileSync(
   [
     JSON.stringify({
       step_index: 0,
-      source: 'user',
-      type: 'user',
+      source: 'USER_EXPLICIT',
+      type: 'USER_INPUT',
       created_at: '2026-12-14T00:00:00.000Z',
-      content: 'Debug postgres://admin:SecretPass123@db.example.com:5432/app with sk-proj-1234567890abcdefghij12345',
+      content: '<USER_REQUEST>\nDebug postgres://admin:SecretPass123@db.example.com:5432/app with sk-proj-1234567890abcdefghij12345\n</USER_REQUEST>',
     }),
     JSON.stringify({
       step_index: 1,
-      source: 'assistant',
-      type: 'assistant',
+      source: 'SYSTEM',
+      type: 'CHECKPOINT',
+      created_at: '2026-12-14T00:00:30.000Z',
+      content: '# Resuming from a compaction\nEarlier database schema verified.',
+    }),
+    JSON.stringify({
+      step_index: 2,
+      source: 'MODEL',
+      type: 'GENERIC',
+      created_at: '2026-12-14T00:00:45.000Z',
+      content: 'Created At: 2026-12-14 Command exited with code 0',
+    }),
+    JSON.stringify({
+      step_index: 3,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
       created_at: '2026-12-14T00:01:00.000Z',
       model: 'gemini-4',
       input_tokens: 120,
       output_tokens: 80,
+      thinking: 'Secret internal reasoning trace',
       content: 'Checked the database connection and fixed pooling.',
     }),
   ].join('\n') + '\n'
@@ -52,6 +67,8 @@ fs.writeFileSync(path.join(agyDir, 'brain', 'agy-e2e-001', 'implementation_plan.
 fs.writeFileSync(
   path.join(claudeProjDir, 'cc-e2e-001.jsonl'),
   [
+    JSON.stringify({ type: 'cost-state', cost: 0.02 }),
+    JSON.stringify({ type: 'custom-title', customTitle: 'Inspect Redis lock timeout' }),
     JSON.stringify({
       type: 'user',
       uuid: '11111111-1111-4111-8111-111111111111',
@@ -80,9 +97,19 @@ fs.writeFileSync(
   [
     JSON.stringify({ timestamp: '2026-12-14T00:04:00.000Z', type: 'session_meta', payload: { cwd: root, model: 'gpt-5-codex' } }),
     JSON.stringify({
+      timestamp: '2026-12-14T00:04:02.000Z',
+      type: 'response_item',
+      payload: { type: 'message', role: 'developer', content: [{ type: 'input_text', text: '<app-context>Hidden Codex dev prompt</app-context>' }] },
+    }),
+    JSON.stringify({
       timestamp: '2026-12-14T00:04:05.000Z',
       type: 'response_item',
       payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Write unit tests for auth' }] },
+    }),
+    JSON.stringify({
+      timestamp: '2026-12-14T00:04:05.000Z',
+      type: 'event_msg',
+      payload: { type: 'user_message', message: 'Write unit tests for auth' },
     }),
     JSON.stringify({
       timestamp: '2026-12-14T00:04:10.000Z',
@@ -164,11 +191,16 @@ const syncOut2 = run(nodeBin, ['sync']);
 assert.ok(syncOut2.includes('0 new, 1 updated'), `Expected 0 new, 1 updated, got: ${syncOut2}`);
 console.log('✓ Node CLI incremental sync & Git/Postgres connectors passed');
 
-// 3. Cross-provider handoff (Antigravity -> Claude Code & Codex)
+// 3. Cross-provider handoff (Antigravity -> Claude Code & Codex, Codex -> Antigravity)
 const ho1 = run(nodeBin, ['handoff', '--from', 'antigravity', '--to', 'claude-code', '--session', 'agy-e2e-001', '--cwd', root]);
 assert.ok(ho1.includes('claude --resume'));
 const ho2 = run(nodeBin, ['handoff', '--from', 'antigravity', '--to', 'codex', '--session', 'agy-e2e-001', '--cwd', root]);
 assert.ok(ho2.includes('codex resume'));
+const ho3 = run(nodeBin, ['handoff', '--from', 'codex', '--to', 'antigravity', '--session', 'cx-e2e-001', '--cwd', root]);
+assert.ok(ho3.includes('.memmix-handoff.md'));
+const agyHandoffMd = fs.readFileSync(path.join(root, '.memmix-handoff.md'), 'utf8');
+assert.ok(agyHandoffMd.includes('Write unit tests for auth'), 'Handoff must keep user prompt');
+assert.ok(!agyHandoffMd.includes('Hidden Codex dev prompt'), 'Handoff must exclude developer system prompts');
 console.log('✓ Node CLI cross-provider handoff passed');
 
 // 4. Python CLI parity check (scan, contact, sync --full to MongoDB if configured, handoff)

@@ -7,7 +7,8 @@
     "dev": "next dev --port 3456",
     "build": "pnpm --dir ../.. --filter @memmix/core build && next build",
     "start": "next start --port 3456",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "pnpm exec tsc src/lib/crypto.ts --outDir .tmp-test --module nodenext --moduleResolution nodenext --target ES2022 --skipLibCheck && node --test tests/crypto.test.mjs"
   },
   "dependencies": {
     "@memmix/core": "workspace:*",
