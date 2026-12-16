@@ -118,17 +118,23 @@ export class AntigravityProvider implements ProviderAdapter {
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      const rawRole = (line.source || line.type || 'assistant').toLowerCase();
-      const role =
-        rawRole === 'user' || rawRole === 'human'
+      const rawSource = (line.source || '').toLowerCase();
+      const rawType = (line.type || '').toLowerCase();
+      const role: NormalizedMessage['role'] =
+        rawSource === 'user_explicit' || rawSource === 'user' || rawSource === 'human' || rawType === 'user_input'
           ? 'user'
-          : rawRole === 'system'
+          : rawSource === 'system' || rawType === 'system_message' || rawType === 'checkpoint'
             ? 'system'
-            : rawRole === 'tool'
+            : rawSource === 'tool' || (rawSource === 'model' && rawType === 'generic')
               ? 'tool'
               : 'assistant';
 
-      const rawContent = typeof line.content === 'string' ? line.content : '';
+      let rawContent = typeof line.content === 'string' ? line.content : '';
+      if (role === 'user') {
+        rawContent = rawContent.replace(/^\s*<USER_REQUEST>\s*/i, '').replace(/\s*<\/USER_REQUEST>\s*$/i, '');
+      } else if (rawType === 'checkpoint' && rawContent.trim()) {
+        rawContent = `[Compaction Summary]\n\n${rawContent.trim()}`;
+      }
       const content = sanitizeText(rawContent, { redact: options.redact });
       const thinking =
         typeof line.thinking === 'string' && line.thinking.trim()

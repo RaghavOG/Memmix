@@ -35,7 +35,15 @@ _IGNORED_RECORD_TYPES = {
     "queue-operation",
     "derived-from",
     "atis-latch",
+    "cost-state",
+    "mode",
+    "denial-counts",
 }
+
+
+def _is_system_wrapper_prompt(text: str) -> bool:
+    t = text.strip()
+    return t.startswith("<task-notification>") or t.startswith("<command-name>") or t.startswith("<local-command-")
 
 
 def _serialize_tool_result_content(raw: object) -> str:
@@ -180,6 +188,10 @@ class ClaudeCodeProvider:
                     btype = block.get("type")
                     if btype == "text" and block.get("text"):
                         text_parts.append(str(block["text"]))
+                    elif btype == "image":
+                        src = block.get("source") if isinstance(block.get("source"), dict) else {}
+                        media = src.get("media_type") or "image"
+                        text_parts.append(f"[image attached: {media}]")
                     elif btype == "thinking" and block.get("thinking"):
                         thinking_parts.append(str(block["thinking"]))
                     elif btype == "tool_use":
@@ -209,6 +221,8 @@ class ClaudeCodeProvider:
 
             if role == "user" and not content.strip() and not thinking and tool_calls:
                 role = "tool"
+            elif role == "user" and (line.get("isMeta") or _is_system_wrapper_prompt(content)):
+                role = "system"
 
             if role == "user" and not is_compact_summary and not first_user_prompt and content.strip():
                 first_user_prompt = content

@@ -30,6 +30,7 @@ interface ClaudeLine {
   subtype?: string;
   customTitle?: string;
   isCompactSummary?: boolean;
+  isMeta?: boolean;
   compactMetadata?: {
     trigger?: string;
     preTokens?: number;
@@ -74,7 +75,19 @@ const IGNORED_RECORD_TYPES = new Set([
   'queue-operation',
   'derived-from',
   'atis-latch',
+  'cost-state',
+  'mode',
+  'denial-counts',
 ]);
+
+function isSystemWrapperPrompt(text: string): boolean {
+  const t = text.trim();
+  return (
+    t.startsWith('<task-notification>') ||
+    t.startsWith('<command-name>') ||
+    t.startsWith('<local-command-')
+  );
+}
 
 function serializeToolResultContent(raw: unknown): string {
   if (typeof raw === 'string') return raw;
@@ -221,6 +234,9 @@ export class ClaudeCodeProvider implements ProviderAdapter {
         for (const block of msg.content) {
           if (block.type === 'text' && block.text) {
             textParts.push(block.text);
+          } else if (block.type === 'image') {
+            const media = block.source?.media_type || 'image';
+            textParts.push(`[image attached: ${media}]`);
           } else if (block.type === 'thinking' && block.thinking) {
             thinkingParts.push(block.thinking);
           } else if (block.type === 'tool_use') {
@@ -252,6 +268,8 @@ export class ClaudeCodeProvider implements ProviderAdapter {
       // Pure tool_result wrappers in Claude Code use role="user" with empty text; tag them as "tool"
       if (role === 'user' && !content.trim() && !thinking && toolCalls.length > 0) {
         role = 'tool';
+      } else if (role === 'user' && (line.isMeta || isSystemWrapperPrompt(content))) {
+        role = 'system';
       }
 
       if (role === 'user' && !isCompactSummary && !firstUserPrompt && content.trim()) {

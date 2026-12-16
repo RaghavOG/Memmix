@@ -3,6 +3,7 @@ import tempfile
 from pathlib import Path
 
 from memmix.handoff import perform_handoff
+from memmix.providers.antigravity import AntigravityProvider
 from memmix.providers.claude_code import ClaudeCodeProvider
 from memmix.providers.codex import CodexProvider
 from memmix.redact import redact_secrets, truncate_output
@@ -178,3 +179,81 @@ def test_claude_parser_and_clean_handoff(monkeypatch):
         assert "Secret internal thought" not in md
         assert "HUGE_B64" not in md
         assert "Tool: <code>tool_result</code>" not in md
+
+
+def test_real_provider_schemas_all_three(monkeypatch):
+    import json
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        monkeypatch.setenv("MEMMIX_HOME", str(root / ".memmix"))
+        monkeypatch.setenv("MEMMIX_ANTIGRAVITY_DIR", str(root / ".gemini" / "antigravity"))
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(root / ".claude"))
+        monkeypatch.setenv("CODEX_HOME", str(root / ".codex"))
+
+        # 1. Antigravity
+        agy_dir = root / ".gemini" / "antigravity" / "brain" / "agy-real-1" / ".system_generated" / "logs"
+        agy_dir.mkdir(parents=True)
+        (agy_dir / "transcript_full.jsonl").write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "<USER_REQUEST>\nBuild auth middleware\n</USER_REQUEST>", "created_at": "2026-12-14T00:00:00Z"}),
+                    json.dumps({"step_index": 1, "source": "SYSTEM", "type": "CHECKPOINT", "content": "# Resuming from a compaction\nPrior work summary.", "created_at": "2026-12-14T00:00:30Z"}),
+                    json.dumps({"step_index": 2, "source": "MODEL", "type": "GENERIC", "content": "Created At: 2026-12-14 Command exited with code 0", "created_at": "2026-12-14T00:00:40Z"}),
+                    json.dumps({"step_index": 3, "source": "MODEL", "type": "PLANNER_RESPONSE", "thinking": "Internal thought", "content": "Auth middleware implemented and verified.", "created_at": "2026-12-14T00:01:00Z"}),
+                ]
+            ),
+            encoding="utf-8",
+        )
+        agy_parsed = AntigravityProvider().parse(AntigravityProvider().discover()[0], "dev", "acc", True)
+        assert agy_parsed is not None and agy_parsed.session.title == "Build auth middleware"
+        agy_res = perform_handoff(agy_parsed, "codex", cwd=str(root))
+        agy_md = Path(agy_res.handoff_markdown_path).read_text(encoding="utf-8")
+        assert "Build auth middleware" in agy_md and "Prior work summary." in agy_md
+        assert "Auth middleware implemented and verified." in agy_md
+        assert "Internal thought" not in agy_md and "Command exited with code 0" not in agy_md
+
+        # 2. Claude Code extra noise
+        cc_dir = root / ".claude" / "projects" / "proj-real"
+        cc_dir.mkdir(parents=True)
+        (cc_dir / "cc-real-1.jsonl").write_text(
+            "\n".join(
+                [
+                    json.dumps({"type": "cost-state", "cost": 0.1}),
+                    json.dumps({"type": "user", "uuid": "u-meta", "isMeta": True, "message": {"role": "user", "content": "<command-name>/usage</command-name>"}}),
+                    json.dumps({"type": "user", "uuid": "u-real", "message": {"role": "user", "content": "Explain Memmix compaction"}}),
+                    json.dumps({"type": "assistant", "uuid": "a-real", "message": {"role": "assistant", "content": [{"type": "text", "text": "Compaction keeps raw JSONL intact."}]}}),
+                ]
+            ),
+            encoding="utf-8",
+        )
+        cc_parsed = ClaudeCodeProvider().parse(ClaudeCodeProvider().discover()[0], "dev", "acc", True)
+        assert cc_parsed is not None and cc_parsed.session.title == "Explain Memmix compaction"
+        assert sum(1 for m in cc_parsed.messages if m.role == "user") == 1
+
+        # 3. Codex real layout
+        cx_dir = root / ".codex" / "sessions" / "2026" / "12" / "14"
+        cx_dir.mkdir(parents=True)
+        (cx_dir / "rollout-real-1.jsonl").write_text(
+            "\n".join(
+                [
+                    json.dumps({"type": "session_meta", "payload": {"model": "gpt-5-codex"}}),
+                    json.dumps({"type": "response_item", "payload": {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": "<app-context>Hidden dev instructions</app-context>"}]}}),
+                    json.dumps({"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "<environment_context><cwd>C:\\work\\demo</cwd></environment_context>"}]}}),
+                    json.dumps({"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Fix OAuth callback redirect"}]}}),
+                    json.dumps({"type": "event_msg", "payload": {"type": "user_message", "message": "Fix OAuth callback redirect"}}),
+                    json.dumps({"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "[external_agent_tool_call: Bash] ls"}]}}),
+                    json.dumps({"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Fixed callback redirect URL."}]}}),
+                    json.dumps({"type": "event_msg", "payload": {"type": "agent_message", "message": "Fixed callback redirect URL."}}),
+                ]
+            ),
+            encoding="utf-8",
+        )
+        cx_parsed = CodexProvider().parse(CodexProvider().discover()[0], "dev", "acc", True)
+        assert cx_parsed is not None and cx_parsed.session.title == "Fix OAuth callback redirect"
+        assert cx_parsed.session.project_path == "C:\\work\\demo"
+        assert sum(1 for m in cx_parsed.messages if m.role == "user") == 1
+        cx_res = perform_handoff(cx_parsed, "claude-code", cwd=str(root))
+        cx_md = Path(cx_res.handoff_markdown_path).read_text(encoding="utf-8")
+        assert "Fix OAuth callback redirect" in cx_md and "Fixed callback redirect URL." in cx_md
+        assert "Hidden dev instructions" not in cx_md and "[external_agent_tool_call: Bash]" not in cx_md

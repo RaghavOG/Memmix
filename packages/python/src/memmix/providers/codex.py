@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,30 @@ from ..types import (
     SessionBundle,
 )
 from .utils import derive_title, iso_from_mtime, read_jsonl_lines, sha256
+
+
+def _classify_codex_message(raw_role: str | None, text: str, redact: bool) -> tuple[str, str] | None:
+    content = sanitize_text(text, redact=redact)
+    trimmed = content.strip()
+    if not trimmed:
+        return None
+    lowered = (raw_role or "assistant").lower()
+    if lowered in ("developer", "system"):
+        return ("system", content)
+    if trimmed.startswith("This session is being continued from a previous conversation that ran out of context"):
+        return ("system", f"[Compaction Summary]\n\n{content}")
+    if lowered == "user" and (
+        trimmed.startswith("<environment_context>")
+        or trimmed.startswith("<task-notification>")
+        or trimmed.startswith("<command-name>")
+        or trimmed.startswith("<local-command-")
+        or trimmed.startswith("# AGENTS.md instructions")
+        or trimmed.startswith("<INSTRUCTIONS>")
+    ):
+        return ("system", content)
+    if trimmed.startswith("[external_agent_tool_call:") or trimmed.startswith("[external_agent_tool_result]"):
+        return ("tool", content)
+    return ("user" if lowered == "user" else "assistant", content)
 
 
 def _extract_codex_text(content: Any) -> str:
@@ -104,9 +129,17 @@ class CodexProvider:
                     primary_model = payload["model"]
                 continue
 
-            if ltype == "token_count" or (ltype == "event_msg" and payload.get("type") == "token_count"):
+            if ltype in ("token_count", "token_usage_record") or (ltype == "event_msg" and payload.get("type") == "token_count"):
+                if isinstance(payload.get("model"), str) and not primary_model:
+                    primary_model = payload["model"]
                 info = payload.get("info") if isinstance(payload.get("info"), dict) else {}
-                usage = info.get("total_token_usage") if isinstance(info.get("total_token_usage"), dict) else {}
+                usage = (
+                    info.get("total_token_usage")
+                    if isinstance(info.get("total_token_usage"), dict)
+                    else payload.get("thread_token_usage")
+                    if isinstance(payload.get("thread_token_usage"), dict)
+                    else {}
+                )
                 if usage:
                     total_in = max(total_in, int(usage.get("input_tokens") or 0))
                     total_out = max(total_out, int(usage.get("output_tokens") or 0))
@@ -116,9 +149,16 @@ class CodexProvider:
             if ltype == "response_item":
                 ptype = payload.get("type")
                 if ptype == "message":
-                    role = "user" if payload.get("role") == "user" else "system" if payload.get("role") == "system" else "assistant"
-                    content = sanitize_text(_extract_codex_text(payload.get("content")), redact=redact)
-                    if not content:
+                    classified = _classify_codex_message(payload.get("role"), _extract_codex_text(payload.get("content")), redact)
+                    if not classified:
+                        continue
+                    role, content = classified
+                    if not project_path:
+                        m = re.search(r"<cwd>([^<]+)</cwd>", content, flags=re.IGNORECASE)
+                        if m:
+                            project_path = m.group(1).strip()
+                    prev_same = next((m for m in reversed(messages) if m.role == role), None)
+                    if prev_same and prev_same.content.strip() == content.strip():
                         continue
                     if role == "user" and not first_user_prompt:
                         first_user_prompt = content
@@ -172,9 +212,12 @@ class CodexProvider:
                 continue
 
             if ltype == "event_msg" and payload.get("type") in ("user_message", "agent_message"):
-                role = "user" if payload.get("type") == "user_message" else "assistant"
-                content = sanitize_text(str(payload.get("message") or ""), redact=redact)
-                if not content:
+                raw_role = "user" if payload.get("type") == "user_message" else "assistant"
+                classified = _classify_codex_message(raw_role, str(payload.get("message") or ""), redact)
+                if not classified:
+                    continue
+                role, content = classified
+                if any(m.role == role and m.content.strip() == content.strip() for m in messages):
                     continue
                 if role == "user" and not first_user_prompt:
                     first_user_prompt = content
@@ -194,10 +237,11 @@ class CodexProvider:
             if ltype in ("user", "assistant"):
                 msg_obj = line.get("message") if isinstance(line.get("message"), dict) else {}
                 raw_text = msg_obj.get("content") or payload.get("content") or payload.get("message")
-                content = sanitize_text(_extract_codex_text(raw_text), redact=redact)
-                if not content:
+                classified = _classify_codex_message(ltype, _extract_codex_text(raw_text), redact)
+                if not classified:
                     continue
-                if ltype == "user" and not first_user_prompt:
+                role, content = classified
+                if role == "user" and not first_user_prompt:
                     first_user_prompt = content
                 messages.append(
                     NormalizedMessage(

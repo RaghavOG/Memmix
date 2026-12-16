@@ -85,9 +85,28 @@ class AntigravityProvider:
         primary_model: str | None = None
 
         for i, line in enumerate(lines):
-            raw_role = str(line.get("source") or line.get("type") or "assistant").lower()
-            role = "user" if raw_role in ("user", "human") else "system" if raw_role == "system" else "tool" if raw_role == "tool" else "assistant"
-            content = sanitize_text(str(line.get("content") or ""), redact=redact)
+            raw_source = str(line.get("source") or "").lower()
+            raw_type = str(line.get("type") or "").lower()
+            if raw_source in ("user_explicit", "user", "human") or raw_type == "user_input":
+                role = "user"
+            elif raw_source == "system" or raw_type in ("system_message", "checkpoint"):
+                role = "system"
+            elif raw_source == "tool" or (raw_source == "model" and raw_type == "generic"):
+                role = "tool"
+            else:
+                role = "assistant"
+
+            raw_content = str(line.get("content") or "")
+            if role == "user":
+                raw_content = raw_content.strip()
+                if raw_content.upper().startswith("<USER_REQUEST>"):
+                    raw_content = raw_content[len("<USER_REQUEST>"):].lstrip()
+                if raw_content.upper().endswith("</USER_REQUEST>"):
+                    raw_content = raw_content[:-len("</USER_REQUEST>")].rstrip()
+            elif raw_type == "checkpoint" and raw_content.strip():
+                raw_content = f"[Compaction Summary]\n\n{raw_content.strip()}"
+
+            content = sanitize_text(raw_content, redact=redact)
             raw_thinking = line.get("thinking")
             thinking = sanitize_text(raw_thinking, redact=redact) if isinstance(raw_thinking, str) and raw_thinking.strip() else None
 
