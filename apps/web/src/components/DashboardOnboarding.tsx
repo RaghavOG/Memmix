@@ -1,8 +1,9 @@
 'use client';
 
-import { ArrowRight, BookOpen, Check, Copy, Database, FolderGit2, Sparkles, Terminal } from 'lucide-react';
+import { ArrowRight, BookOpen, Check, Copy, Database, FolderGit2, Terminal } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { AskAgentBar } from './AskAgentBar';
 
 interface DashboardOnboardingProps {
   onOpenConnector: (mode: 'github' | 'mongodb' | 'postgres') => void;
@@ -11,21 +12,11 @@ interface DashboardOnboardingProps {
 export function DashboardOnboarding({ onOpenConnector }: DashboardOnboardingProps) {
   const [runtime, setRuntime] = useState<'node' | 'python'>('node');
   const [copiedCli, setCopiedCli] = useState(false);
-  const [copiedPrompt, setCopiedPrompt] = useState(false);
-  const [origin, setOrigin] = useState('https://memmix.raghavsingla.tech');
-
-  useEffect(() => {
-    setOrigin(window.location.origin);
-  }, []);
 
   const cliCommands =
     runtime === 'node'
-      ? `npm install -g memmix\nmemmix init\nmemmix sync`
-      : `pip install memmix\nmemmix-py init\nmemmix-py sync`;
-
-  const agentPrompt = `Read ${origin}/llm.txt and set up Memmix on my computer (${
-    runtime === 'node' ? 'Node.js `memmix` CLI' : 'Python `memmix-py` CLI'
-  }) so my Antigravity, Claude Code, and Codex chats sync to my private GitHub repo, MongoDB, or PostgreSQL database.`;
+      ? `npm install -g memmix\nmemmix init\nmemmix sync\n# Optional live watcher or cross-agent handoff:\n# memmix watch\n# memmix handoff --from antigravity --to claude-code --launch`
+      : `pip install memmix\nmemmix-py init\nmemmix-py sync\n# Optional live watcher or cross-agent handoff:\n# memmix-py watch\n# memmix-py handoff --from antigravity --to claude-code --launch`;
 
   return (
     <div className="flex-1 overflow-y-auto p-6 sm:p-10">
@@ -85,28 +76,12 @@ export function DashboardOnboarding({ onOpenConnector }: DashboardOnboardingProp
           </div>
         </div>
 
-        {/* Step 2: AI Agent Prompt */}
-        <div className="border border-amber-500/30 bg-amber-500/5 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
-              <Sparkles className="h-4 w-4 text-amber-400" />
-              <span>Or let your AI coding agent run the setup for you</span>
-            </div>
-            <button
-              type="button"
-              onClick={async () => {
-                await navigator.clipboard.writeText(agentPrompt);
-                setCopiedPrompt(true);
-                setTimeout(() => setCopiedPrompt(false), 1500);
-              }}
-              className="flex items-center gap-1 border border-amber-500/40 bg-[#0b0e12] px-2.5 py-1 font-mono text-[11px] text-amber-200 hover:bg-amber-500/15"
-            >
-              {copiedPrompt ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-              <span>{copiedPrompt ? 'Copied Prompt' : 'Copy Agent Prompt'}</span>
-            </button>
-          </div>
-          <p className="mt-2 font-mono text-[11px] leading-relaxed text-slate-300">{agentPrompt}</p>
-        </div>
+        {/* Step 2: Ask Your IDE or AI Agent */}
+        <AskAgentBar
+          runtime={runtime}
+          onRuntimeChange={setRuntime}
+          title="Or open in your IDE / AI coding agent to configure automatically"
+        />
 
         {/* Step 3: Connect Storage */}
         <div className="border border-[#1f2733] bg-[#0b0e12] p-4">

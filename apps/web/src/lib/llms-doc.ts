@@ -12,8 +12,8 @@ const FALLBACK_LLMS_TXT = `# Memmix
 1. Install Node CLI: \`npm install -g memmix\` (or Python CLI: \`pip install memmix\`)
 2. Setup: \`memmix init\` (choose GitHub, MongoDB, PostgreSQL, or GitHub + Database)
 3. Sync: \`memmix sync\` or \`memmix watch\`
-4. Cross-provider handoff: \`memmix handoff --from antigravity --to claude-code --launch\`
-5. Connect your storage in the Memmix Web UI (Local Live, GitHub PAT, MongoDB URI, or PostgreSQL URI).
+4. Cross-provider handoff: \`memmix handoff --from antigravity --to claude-code --launch\` (preserves compaction summaries and all user prompts cleanly without tool/thinking bloat by default; pass \`--include-tools\` / \`--include-thinking\` if needed)
+5. Open Dashboard: \`memmix open\` (connect via 1-click Read-only GitHub App, Fine-grained PAT, MongoDB URI, or PostgreSQL URI).
 `;
 
 export async function getLlmsTxtContent(): Promise<string> {

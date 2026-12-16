@@ -36,8 +36,8 @@ cd packages/cli && npm link
 
 ### Option 2: Python CLI (`memmix-py` / `python -m memmix`)
 ```bash
-pip install -e packages/python
-python -m memmix --help
+pip install memmix
+memmix-py --help
 ```
 
 ### Setup & Sync Workflow
@@ -71,10 +71,11 @@ python -m memmix --help
 - `memmix config [--device id] [--redact true|false] [--account provider=label] [--reset]` — View or update `~/.memmix/config.json`
 - `memmix doctor` — Verify Node/Python, `git`, `gh`, credential backend, provider folders, and live storage connectivity
 - `memmix export [-f md|json] [-o ./memmix-export] [-p provider]` — Export local chats without remote storage
-- `memmix handoff [--from provider] [--to provider] [-s query] [--cwd dir] [-l 80] [--launch]` (alias: `continue`) — Copy & convert a conversation from one provider into another:
+- `memmix handoff [--from provider] [--to provider] [-s query] [--cwd dir] [-l 80] [--launch] [--include-tools] [--include-thinking]` (alias: `continue`) — Compaction-aware cross-provider handoff: captures latest compaction summary (`compact_boundary`/`isCompactSummary`/`CHECKPOINT`), preserves all user prompts + clean assistant replies (omitting tool/thinking/base64 bloat by default):
   - `--to claude-code`: Writes valid DAG-linked JSONL into `~/.claude/projects/<slug>/<uuid>.jsonl` for `claude --resume <uuid>`
   - `--to codex`: Writes valid rollout JSONL into `~/.codex/sessions/YYYY/MM/DD/rollout-...-<uuid>.jsonl` for `codex resume <uuid>`
   - `--to antigravity`: Writes `.memmix-handoff.md` in target workspace + copies continuation prompt to clipboard
+- `memmix open [--url <url>] [--local] [--print-only]` — Open the Memmix web dashboard (`https://memmix.raghavsingla.tech/dashboard`)
 - `memmix contact [--json]` — Print maintainer GitHub & email contact info
 - `memmix help [command]` — Show help
 
@@ -105,7 +106,7 @@ index/devices/<device-id>.json
 ## Web Dashboard Connection Modes
 
 Sign in to the Memmix Dashboard (Email/Password or GitHub OAuth) and open **Connect Your Storage**. Saved connectors are encrypted per-record with HKDF-SHA256 + AES-256-GCM:
-1. **GitHub Repo**: Connects to your `owner/repo` using a read-only GitHub PAT.
+1. **GitHub Repo**: Click **Connect GitHub** to authorize the Memmix GitHub App (`Contents: Read-only` on only your chosen backup repo), or enter `owner/repo` with a Fine-grained PAT.
 2. **MongoDB**: Connects directly to your MongoDB URI (`mongodb+srv://...` or `mongodb://...`), querying `sessions` & `messages`.
 3. **PostgreSQL**: Connects directly to your PostgreSQL / Supabase / Neon URI, querying `memmix_sessions` & `memmix_messages`.
 4. **Local Live** (when running locally): Reads `~/.gemini/antigravity`, `~/.claude`, `~/.codex` directly.

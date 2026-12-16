@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  ArrowLeftRight,
   ArrowRight,
   ArrowUpRight,
   Check,
@@ -9,13 +10,16 @@ import {
   FolderGit2,
   GitBranch,
   KeyRound,
+  Laptop,
   Lock,
+  Search,
   ShieldCheck,
   Sparkles,
   Terminal,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
+import { AskAgentBar } from './AskAgentBar';
 
 type TabKey = 'node' | 'python' | 'handoff';
 
@@ -130,6 +134,31 @@ const LANDING_JSON_LD = {
     },
   ],
 };
+
+function CopyCommandLine({ command }: { command: string }) {
+  const [copied, setCopied] = useState(false);
+
+  return (
+    <div className="mt-3 flex items-center justify-between gap-2 border border-[#1f2733] bg-[#080a0d] px-2.5 py-1.5 font-mono text-[11px] text-slate-200">
+      <span className="truncate">
+        <span className="text-slate-500">$ </span>
+        {command}
+      </span>
+      <button
+        type="button"
+        onClick={async () => {
+          await navigator.clipboard.writeText(command);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        }}
+        title="Copy command"
+        className="shrink-0 text-slate-400 transition hover:text-amber-300"
+      >
+        {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+      </button>
+    </div>
+  );
+}
 
 export function LandingPage({
   platformDbConfigured,
@@ -321,36 +350,126 @@ export function LandingPage({
           </div>
 
           <div className="grid gap-4 md:grid-cols-3">
-            <div className="border border-[#1f2733] bg-[#0b0e12] p-5">
-              <div className="mb-3 flex items-center justify-between">
-                <span className="font-mono text-xs font-bold text-amber-400">STEP 01</span>
-                <Terminal className="h-4 w-4 text-slate-500" />
+            <div className="flex flex-col justify-between border border-[#1f2733] bg-[#0b0e12] p-5">
+              <div>
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="font-mono text-xs font-bold text-amber-400">STEP 01</span>
+                  <Terminal className="h-4 w-4 text-slate-500" />
+                </div>
+                <h3 className="text-sm font-semibold text-slate-100">1. How do I install and initialize the CLI?</h3>
+                <p className="mt-2 text-xs leading-relaxed text-slate-400">
+                  Install Node.js <code className="text-amber-300">memmix</code> (or <code className="text-amber-300">pip install memmix</code>) on each laptop and run the interactive wizard to label devices and accounts.
+                </p>
               </div>
-              <h3 className="text-sm font-semibold text-slate-100">1. How do I install and initialize the CLI?</h3>
-              <p className="mt-2 text-xs leading-relaxed text-slate-400">
-                Install <code className="text-amber-300">npm i -g memmix</code> (or <code className="text-amber-300">pip install memmix</code>) on each laptop and run <code className="text-slate-200">memmix init</code>. Label each device (<code className="text-slate-300">dell-home</code>, <code className="text-slate-300">mac-work</code>) and account.
+              <CopyCommandLine command="npm install -g memmix && memmix init" />
+            </div>
+
+            <div className="flex flex-col justify-between border border-[#1f2733] bg-[#0b0e12] p-5">
+              <div>
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="font-mono text-xs font-bold text-emerald-400">STEP 02</span>
+                  <FolderGit2 className="h-4 w-4 text-slate-500" />
+                </div>
+                <h3 className="text-sm font-semibold text-slate-100">2. Where are my AI coding chats stored?</h3>
+                <p className="mt-2 text-xs leading-relaxed text-slate-400">
+                  Sync incrementally to a <strong className="text-slate-200">private GitHub repo</strong>, <strong className="text-slate-200">MongoDB / PostgreSQL</strong>, or both. Only new or changed chats are uploaded with secrets redacted.
+                </p>
+              </div>
+              <CopyCommandLine command="memmix sync" />
+            </div>
+
+            <div className="flex flex-col justify-between border border-[#1f2733] bg-[#0b0e12] p-5">
+              <div>
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="font-mono text-xs font-bold text-sky-400">STEP 03</span>
+                  <Database className="h-4 w-4 text-slate-500" />
+                </div>
+                <h3 className="text-sm font-semibold text-slate-100">3. How do I browse and hand off across agents?</h3>
+                <p className="mt-2 text-xs leading-relaxed text-slate-400">
+                  Open the dashboard via <strong className="text-slate-200">GitHub App</strong> (read-only) or encrypted DB URI—or continue any chat inside Claude Code, Codex, or Antigravity.
+                </p>
+              </div>
+              <CopyCommandLine command="memmix handoff --from antigravity --to claude-code --launch" />
+            </div>
+          </div>
+
+          <div className="mt-6">
+            <AskAgentBar />
+          </div>
+        </section>
+
+        {/* Full Feature Matrix */}
+        <section id="features" className="mt-16 border-t border-[#1a222d] pt-14">
+          <div className="mb-8">
+            <div className="font-mono text-[11px] uppercase tracking-widest text-amber-400">
+              Complete Feature Set
+            </div>
+            <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-100">
+              What can Memmix do across your AI coding tools?
+            </h2>
+            <p className="mt-2 max-w-2xl text-xs leading-relaxed text-slate-400">
+              Every feature works identically across the Node.js (<code className="text-slate-300">memmix</code>) and Python (<code className="text-slate-300">memmix-py</code>) CLIs and the Next.js web dashboard.
+            </p>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <div className="border border-[#1f2733] bg-[#0b0e12] p-5">
+              <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-100">
+                <Laptop className="h-4 w-4 text-amber-400" />
+                <span>Multi-Laptop &amp; Multi-Account Sync</span>
+              </div>
+              <p className="text-xs leading-relaxed text-slate-400">
+                Collects logs from Antigravity, Claude Code, and Codex tagged by <code className="text-slate-300">deviceId</code> and account label—writing conflict-free per-device paths in Git and upserts in DB.
               </p>
             </div>
 
             <div className="border border-[#1f2733] bg-[#0b0e12] p-5">
-              <div className="mb-3 flex items-center justify-between">
-                <span className="font-mono text-xs font-bold text-emerald-400">STEP 02</span>
-                <FolderGit2 className="h-4 w-4 text-slate-500" />
+              <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-100">
+                <ArrowLeftRight className="h-4 w-4 text-emerald-400" />
+                <span>Compaction-Aware Cross-Agent Handoff</span>
               </div>
-              <h3 className="text-sm font-semibold text-slate-100">2. Where are my AI coding chats stored?</h3>
-              <p className="mt-2 text-xs leading-relaxed text-slate-400">
-                Store versioned Markdown + JSONL in a <strong className="text-slate-200">private GitHub repo</strong>, query fast in <strong className="text-slate-200">MongoDB / PostgreSQL</strong>, or sync to both. Only changed chats are uploaded.
+              <p className="text-xs leading-relaxed text-slate-400">
+                Extracts Claude <code className="text-slate-300">compact_boundary</code> / <code className="text-slate-300">isCompactSummary</code> and Antigravity <code className="text-slate-300">CHECKPOINT</code>, preserves 100% of user prompts without tool/base64 bloat, and launches <code className="text-slate-300">claude --resume</code> or <code className="text-slate-300">codex resume</code>.
               </p>
             </div>
 
             <div className="border border-[#1f2733] bg-[#0b0e12] p-5">
-              <div className="mb-3 flex items-center justify-between">
-                <span className="font-mono text-xs font-bold text-sky-400">STEP 03</span>
-                <Database className="h-4 w-4 text-slate-500" />
+              <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-100">
+                <FolderGit2 className="h-4 w-4 text-sky-400" />
+                <span>1-Click GitHub App (Read-Only)</span>
               </div>
-              <h3 className="text-sm font-semibold text-slate-100">3. How do I browse and hand off across agents?</h3>
-              <p className="mt-2 text-xs leading-relaxed text-slate-400">
-                Sign in, connect your backup repo via the 1-click <strong className="text-slate-200">GitHub App</strong> (or paste an encrypted DB URI), and browse threads—or continue chats across tools with <code className="text-slate-200">memmix handoff</code>.
+              <p className="text-xs leading-relaxed text-slate-400">
+                Authorize the Memmix GitHub App with <strong className="text-slate-200">Contents: Read-only</strong> on only your backup repo—or connect with a Fine-grained PAT. Zero access to your other repos.
+              </p>
+            </div>
+
+            <div className="border border-[#1f2733] bg-[#0b0e12] p-5">
+              <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-100">
+                <Database className="h-4 w-4 text-orange-400" />
+                <span>MongoDB &amp; PostgreSQL BYOD</span>
+              </div>
+              <p className="text-xs leading-relaxed text-slate-400">
+                Connect MongoDB Atlas, Neon, or Supabase directly. Memmix creates indexed schemas (<code className="text-slate-300">memmix_sessions</code> / <code className="text-slate-300">memmix_messages</code> with GIN FTS) or syncs to GitHub + DB together.
+              </p>
+            </div>
+
+            <div className="border border-[#1f2733] bg-[#0b0e12] p-5">
+              <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-100">
+                <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                <span>Secret Scrubbing + Zero-Trust Vault</span>
+              </div>
+              <p className="text-xs leading-relaxed text-slate-400">
+                Redacts API keys, GitHub/PyPI/Neon tokens, and DB passwords before leaving your laptop. Dashboard connectors use per-record HKDF-SHA256 + AES-256-GCM encryption.
+              </p>
+            </div>
+
+            <div className="border border-[#1f2733] bg-[#0b0e12] p-5">
+              <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-100">
+                <Search className="h-4 w-4 text-amber-400" />
+                <span>Live Watcher, Search &amp; Export</span>
+              </div>
+              <p className="text-xs leading-relaxed text-slate-400">
+                Stream live updates with <code className="text-slate-300">memmix watch</code>, inspect tool calls/thinking/artifacts in the web UI, export clean Markdown/JSON, and open your dashboard via <code className="text-slate-300">memmix open</code>.
               </p>
             </div>
           </div>

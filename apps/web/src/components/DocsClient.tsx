@@ -10,11 +10,11 @@ import {
   FolderGit2,
   GitBranch,
   Lock,
-  Sparkles,
   Terminal,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { AskAgentBar } from './AskAgentBar';
 
 const COMMANDS = [
   {
@@ -51,9 +51,9 @@ const COMMANDS = [
   },
   {
     cmd: 'handoff',
-    syntax: 'memmix handoff [--from provider] [--to provider] [-s query] [--cwd dir] [--launch]',
-    pySyntax: 'memmix-py handoff [--from ...] [--to ...] [-s query] [--launch]',
-    desc: 'Copy & continue a chat from one AI tool (e.g. Antigravity) inside another (e.g. Claude Code or Codex). Alias: continue.',
+    syntax: 'memmix handoff [--from provider] [--to provider] [-s query] [--cwd dir] [-l 80] [--launch] [--include-tools] [--include-thinking]',
+    pySyntax: 'memmix-py handoff [--from ...] [--to ...] [-s query] [-l 80] [--launch] [--include-tools] [--include-thinking]',
+    desc: 'Compaction-aware cross-provider handoff: extracts latest summary + all user prompts & clean assistant turns (omitting tool/thinking/base64 noise by default). Alias: continue.',
     example: 'memmix handoff --from antigravity --to claude-code --launch',
     pyExample: 'memmix-py handoff --from antigravity --to claude-code --launch',
   },
@@ -150,16 +150,6 @@ function CopySnippet({ code, label }: { code: string; label?: string }) {
 
 export function DocsClient() {
   const [runtime, setRuntime] = useState<'node' | 'python'>('node');
-  const [origin, setOrigin] = useState('https://memmix.raghavsingla.tech');
-
-  useEffect(() => {
-    setOrigin(window.location.origin);
-  }, []);
-
-  const agentPrompt = `Read ${origin}/llm.txt and help me set up Memmix on this computer:
-1. Check whether Node.js (>=20) or Python (>=3.10) is installed and install the Memmix CLI (${runtime === 'node' ? 'npm install -g memmix' : 'pip install memmix'}).
-2. Run \`${runtime === 'node' ? 'memmix' : 'memmix-py'} scan\` to detect my Antigravity, Claude Code, and Codex chats.
-3. Help me run \`${runtime === 'node' ? 'memmix' : 'memmix-py'} init\` to sync my chats safely to my own private GitHub repo, MongoDB, or PostgreSQL database, then run \`${runtime === 'node' ? 'memmix' : 'memmix-py'} sync\`.`;
 
   const quickstartSnippet =
     runtime === 'node'
@@ -295,15 +285,12 @@ export function DocsClient() {
             />
           </section>
 
-          <section id="agent-prompt" className="space-y-3 border border-amber-500/30 bg-amber-500/5 p-5">
-            <div className="flex items-center gap-2 text-sm font-semibold text-amber-200">
-              <Sparkles className="h-4 w-4 text-amber-400" />
-              Let Your AI Agent Set It Up For You
-            </div>
-            <p className="text-xs leading-relaxed text-slate-300">
-              Paste this prompt directly into <strong>Antigravity</strong>, <strong>Claude Code</strong>, or <strong>Codex</strong> and your agent will read <code className="text-amber-300">/llm.txt</code> and configure Memmix step-by-step:
-            </p>
-            <CopySnippet code={agentPrompt} label="Copy-paste prompt for your AI coding agent" />
+          <section id="agent-prompt">
+            <AskAgentBar
+              runtime={runtime}
+              onRuntimeChange={setRuntime}
+              title="Open in Claude, Cursor, VS Code, Codex, or Antigravity"
+            />
           </section>
 
           <section id="providers" className="space-y-4">
@@ -314,21 +301,21 @@ export function DocsClient() {
                 <p className="mt-1.5 font-mono text-[11px] text-slate-400">
                   ~/.gemini/antigravity/brain/&lt;id&gt;/.system_generated/logs/transcript.jsonl
                 </p>
-                <p className="mt-2 text-xs text-slate-500">Syncs messages, thinking blocks, tool calls, and *.md artifacts.</p>
+                <p className="mt-2 text-xs text-slate-500">Parses USER_INPUT prompts, CHECKPOINT compactions, PLANNER_RESPONSE replies, thinking, and *.md artifacts.</p>
               </div>
               <div className="border border-[#1f2733] bg-[#0b0e12] p-4">
                 <div className="font-mono text-xs font-semibold text-orange-300">Claude Code</div>
                 <p className="mt-1.5 font-mono text-[11px] text-slate-400">
                   ~/.claude/projects/&lt;project&gt;/&lt;session&gt;.jsonl
                 </p>
-                <p className="mt-2 text-xs text-slate-500">Prevents Claude&apos;s 30-day automatic transcript cleanup from losing history.</p>
+                <p className="mt-2 text-xs text-slate-500">Preserves customTitle, compact_boundary / isCompactSummary, separates tool_result blocks, and prevents 30-day log cleanup.</p>
               </div>
               <div className="border border-[#1f2733] bg-[#0b0e12] p-4">
                 <div className="font-mono text-xs font-semibold text-emerald-300">OpenAI Codex</div>
                 <p className="mt-1.5 font-mono text-[11px] text-slate-400">
                   ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl
                 </p>
-                <p className="mt-2 text-xs text-slate-500">Captures dialogue, function calls, cwd, git branch, and token usage.</p>
+                <p className="mt-2 text-xs text-slate-500">Deduplicates event_msg/response_item, filters developer/environment wrappers, and extracts cwd, branch, and token usage.</p>
               </div>
             </div>
           </section>
@@ -361,15 +348,15 @@ export function DocsClient() {
           </section>
 
           <section id="handoff" className="space-y-3">
-            <h2 className="text-xl font-bold tracking-tight">Cross-Provider Chat Handoff</h2>
+            <h2 className="text-xl font-bold tracking-tight">Compaction-Aware Cross-Provider Handoff</h2>
             <p className="text-xs leading-relaxed text-slate-400">
-              Continue an existing conversation from one AI coding tool inside another without losing context:
+              Continue any session across Antigravity, Claude Code, and OpenAI Codex. Memmix reads compaction summaries (<code className="text-slate-300">isCompactSummary</code>, <code className="text-slate-300">CHECKPOINT</code>), indexes <strong className="text-slate-200">All User Prompts</strong> across the full session, and strips raw tool calls, thinking blocks, and base64 images by default (opt back in with <code className="text-slate-300">--include-tools</code> / <code className="text-slate-300">--include-thinking</code>):
             </p>
             <CopySnippet
               code={
                 runtime === 'node'
-                  ? 'memmix handoff --from antigravity --to claude-code --launch\nmemmix handoff --from claude-code --to codex --launch'
-                  : 'memmix-py handoff --from antigravity --to claude-code --launch\nmemmix-py handoff --from claude-code --to codex --launch'
+                  ? 'memmix handoff --from antigravity --to claude-code --launch\nmemmix handoff --from claude-code --to codex --launch\nmemmix handoff --from codex --to antigravity\n# Keep raw tool calls or thinking blocks if needed:\nmemmix handoff --from claude-code --to antigravity --include-tools --include-thinking'
+                  : 'memmix-py handoff --from antigravity --to claude-code --launch\nmemmix-py handoff --from claude-code --to codex --launch\nmemmix-py handoff --from codex --to antigravity\n# Keep raw tool calls or thinking blocks if needed:\nmemmix-py handoff --from claude-code --to antigravity --include-tools --include-thinking'
               }
               label="Cross-provider handoff examples"
             />
@@ -381,9 +368,9 @@ export function DocsClient() {
               <div className="border border-[#1f2733] bg-[#0b0e12] p-4 text-xs leading-relaxed text-slate-400">
                 <div className="mb-1.5 flex items-center gap-2 font-semibold text-slate-200">
                   <FolderGit2 className="h-4 w-4 text-amber-400" />
-                  GitHub Repo
+                  GitHub Repo (1-Click App or PAT)
                 </div>
-                Create a private repo (<code className="text-slate-300">gh repo create memmix-backup --private</code>), sync via CLI, then generate a Fine-grained PAT with <strong className="text-slate-200">Contents: Read-only</strong> to connect in the dashboard.
+                Create a private repo (<code className="text-slate-300">gh repo create memmix-backup --private</code>) and sync via CLI. In the dashboard click <strong className="text-slate-200">Connect GitHub</strong> to grant the Memmix GitHub App <strong className="text-slate-200">Contents: Read-only</strong> access to only that repo—or paste a Fine-grained PAT.
               </div>
               <div className="border border-[#1f2733] bg-[#0b0e12] p-4 text-xs leading-relaxed text-slate-400">
                 <div className="mb-1.5 flex items-center gap-2 font-semibold text-slate-200">
