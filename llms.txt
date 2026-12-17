@@ -56,6 +56,7 @@ memmix-py --help
    ```bash
    memmix sync
    memmix watch
+   memmix serve   # launch local 127.0.0.1 Command Center (search, token cost, handoff)
    ```
 
 ---
@@ -75,6 +76,7 @@ memmix-py --help
   - `--to claude-code`: Writes valid DAG-linked JSONL into `~/.claude/projects/<slug>/<uuid>.jsonl` for `claude --resume <uuid>`
   - `--to codex`: Writes valid rollout JSONL into `~/.codex/sessions/YYYY/MM/DD/rollout-...-<uuid>.jsonl` for `codex resume <uuid>`
   - `--to antigravity`: Writes `.memmix-handoff.md` in target workspace + copies continuation prompt to clipboard
+- `memmix serve [-p|--port 4545] [--no-open]` (alias: `local`, or `npx memmix serve`) — Launch the 100% local Command Center UI on `127.0.0.1`: Pulse overview, token & cost analytics, sub-millisecond full-text search, interactive Claude Code follow-ups, cross-provider handoff, and Vault sync trigger
 - `memmix open [--url <url>] [--local] [--print-only]` — Open the Memmix web dashboard (`https://memmix.raghavsingla.tech/dashboard`)
 - `memmix contact [--json]` — Print maintainer GitHub & email contact info
 - `memmix help [command]` — Show help

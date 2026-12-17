@@ -15,8 +15,8 @@ export function DashboardOnboarding({ onOpenConnector }: DashboardOnboardingProp
 
   const cliCommands =
     runtime === 'node'
-      ? `npm install -g memmix\nmemmix init\nmemmix sync\n# Optional live watcher or cross-agent handoff:\n# memmix watch\n# memmix handoff --from antigravity --to claude-code --launch`
-      : `pip install memmix\nmemmix-py init\nmemmix-py sync\n# Optional live watcher or cross-agent handoff:\n# memmix-py watch\n# memmix-py handoff --from antigravity --to claude-code --launch`;
+      ? `npm install -g memmix\nmemmix init\nmemmix sync\n# Localhost Command Center, live watcher, or cross-agent handoff:\n# npx memmix serve\n# memmix watch\n# memmix handoff --from antigravity --to claude-code --launch`
+      : `pip install memmix\nmemmix-py init\nmemmix-py sync\n# Localhost Command Center, live watcher, or cross-agent handoff:\n# memmix-py serve\n# memmix-py watch\n# memmix-py handoff --from antigravity --to claude-code --launch`;
 
   return (
     <div className="flex-1 overflow-y-auto p-6 sm:p-10">

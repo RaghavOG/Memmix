@@ -8,6 +8,7 @@ import { runInit } from './commands/init.js';
 import { runOpen } from './commands/open.js';
 import { runProviders } from './commands/providers.js';
 import { runScan } from './commands/scan.js';
+import { runServe } from './commands/serve.js';
 import { runStatus } from './commands/status.js';
 import { runSync } from './commands/sync.js';
 import { runWatch } from './commands/watch.js';
@@ -83,6 +84,14 @@ program
   .option('--include-tools', 'Include raw tool call and tool output blocks in handoff')
   .option('--include-thinking', 'Include assistant thinking blocks in handoff')
   .action(runHandoff);
+
+program
+  .command('serve')
+  .alias('local')
+  .description('Start the local-first Memmix Command Center on http://127.0.0.1:4545')
+  .option('-p, --port <port>', 'Port for localhost server', '4545')
+  .option('--no-open', 'Start server without opening a browser tab')
+  .action(runServe);
 
 program
   .command('open')

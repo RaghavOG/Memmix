@@ -789,6 +789,45 @@ def ui_cmd(url: str | None, local: bool, print_only: bool) -> None:
     _open_dashboard_impl(url, local, print_only)
 
 
+def _serve_impl(port: int, no_open: bool) -> None:
+    from .serve import start_local_server
+
+    server, bound_port, _index = start_local_server(
+        port=port,
+        open_browser=not no_open,
+        sync_fn=lambda: _run_sync_impl(full=False, provider=None, dry_run=False),
+    )
+    url = f"http://127.0.0.1:{bound_port}"
+    console.print("")
+    console.print("[bold]Memmix Local Command Center[/bold]")
+    console.print(f"  URL:  [cyan]{url}[/cyan]")
+    console.print("  Mode: [green]100% local · 127.0.0.1 only[/green]")
+    console.print("  Press Ctrl+C to stop.")
+    console.print("")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+@cli.command("serve")
+@click.option("-p", "--port", type=int, default=4545, help="Localhost port (default: 4545)")
+@click.option("--no-open", is_flag=True, help="Do not auto-open the browser")
+def serve_cmd(port: int, no_open: bool) -> None:
+    """Launch the local-first Memmix Command Center on 127.0.0.1."""
+    _serve_impl(port, no_open)
+
+
+@cli.command("local")
+@click.option("-p", "--port", type=int, default=4545, help="Localhost port (default: 4545)")
+@click.option("--no-open", is_flag=True, help="Do not auto-open the browser")
+def local_cmd(port: int, no_open: bool) -> None:
+    """Alias for `memmix-py serve`."""
+    _serve_impl(port, no_open)
+
+
 @cli.command("help")
 @click.argument("command_name", required=False)
 @click.pass_context

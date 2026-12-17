@@ -30,7 +30,7 @@ const CODE_TABS: Record<TabKey, { label: string; lines: string[] }> = {
       'npm install -g memmix',
       'memmix init          # Pick providers, device ID & GitHub/Mongo/Postgres',
       'memmix sync          # Redact secrets & sync changed sessions only',
-      'memmix watch         # Continuous background sync across laptops',
+      'memmix serve         # Open localhost Command Center (search, cost & handoff)',
     ],
   },
   python: {
@@ -39,7 +39,7 @@ const CODE_TABS: Record<TabKey, { label: string; lines: string[] }> = {
       'pip install memmix',
       'memmix-py init       # Same ~/.memmix vault & OS credential store',
       'memmix-py sync       # Pure-Python pg8000 + pymongo + Git sync',
-      'memmix-py doctor     # Verify providers, git & DB connectivity',
+      'memmix-py serve      # Open localhost Command Center on 127.0.0.1:4545',
     ],
   },
   handoff: {
@@ -466,10 +466,10 @@ export function LandingPage({
             <div className="border border-[#1f2733] bg-[#0b0e12] p-5">
               <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-100">
                 <Search className="h-4 w-4 text-amber-400" />
-                <span>Live Watcher, Search &amp; Export</span>
+                <span>Local Command Center, Search &amp; Analytics</span>
               </div>
               <p className="text-xs leading-relaxed text-slate-400">
-                Stream live updates with <code className="text-slate-300">memmix watch</code>, inspect tool calls/thinking/artifacts in the web UI, export clean Markdown/JSON, and open your dashboard via <code className="text-slate-300">memmix open</code>.
+                Run <code className="text-slate-300">npx memmix serve</code> (or <code className="text-slate-300">memmix-py serve</code>) for a fast <code className="text-slate-300">127.0.0.1</code> UI with token/cost analytics, sub-ms full-text search, Ctrl+K command palette, and live incremental sync.
               </p>
             </div>
           </div>

@@ -34,3 +34,6 @@ memmix-py = "memmix.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+memmix = ["assets/*.html"]

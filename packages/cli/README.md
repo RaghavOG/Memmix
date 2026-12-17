@@ -30,7 +30,10 @@ memmix scan
 # 3. Sync new and updated conversations to your configured storage
 memmix sync
 
-# 4. (Optional) Watch for live updates in the background
+# 4. Launch the 100% local Command Center UI on http://127.0.0.1:4545
+npx memmix serve   # or: memmix serve
+
+# 5. (Optional) Watch for live updates in the background
 memmix watch
 ```
 
@@ -87,6 +90,7 @@ memmix handoff --from antigravity --to claude-code --launch
 | `memmix export` | Export local chats as Markdown or JSON (`-f md\|json`, `-o <dir>`, `-p provider`) |
 | `memmix handoff` | Copy & continue a chat across providers (alias: `memmix continue`) |
 | `memmix open` | Open the Memmix web dashboard in your browser (aliases: `ui`, `dashboard`) |
+| `memmix serve` | Launch the local-first Command Center on `127.0.0.1:4545` with analytics, search, handoff & live sync (alias: `local`) |
 | `memmix contact` | Show maintainer contact details (`--json`) |
 | `memmix help` | Display help for any command |
 

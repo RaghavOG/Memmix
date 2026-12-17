@@ -30,7 +30,10 @@ memmix-py scan
 # 3. Sync new and updated conversations to your configured storage
 memmix-py sync
 
-# 4. (Optional) Watch for live updates in the background
+# 4. Launch the 100% local Command Center UI on http://127.0.0.1:4545
+memmix-py serve
+
+# 5. (Optional) Watch for live updates in the background
 memmix-py watch
 ```
 
@@ -89,6 +92,7 @@ memmix-py handoff --from antigravity --to claude-code --launch
 | `memmix-py export` | Export local chats as Markdown or JSON (`-f md\|json`, `-o <dir>`, `-p provider`) |
 | `memmix-py handoff` | Copy & continue a chat across providers (alias: `memmix-py continue`) |
 | `memmix-py open` | Open the Memmix web dashboard in your browser (alias: `memmix-py ui`) |
+| `memmix-py serve` | Launch the local-first Command Center on `127.0.0.1:4545` with analytics, search, handoff & live sync (alias: `local`) |
 | `memmix-py contact` | Show maintainer contact details (`--json`) |
 | `memmix-py help` | Display help for any command |
 

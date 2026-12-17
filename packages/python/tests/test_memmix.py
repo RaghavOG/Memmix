@@ -257,3 +257,114 @@ def test_real_provider_schemas_all_three(monkeypatch):
         cx_md = Path(cx_res.handoff_markdown_path).read_text(encoding="utf-8")
         assert "Fix OAuth callback redirect" in cx_md and "Fixed callback redirect URL." in cx_md
         assert "Hidden dev instructions" not in cx_md and "[external_agent_tool_call: Bash]" not in cx_md
+
+
+def test_local_serve_http_server(monkeypatch) -> None:
+    import json
+    import threading
+    import urllib.request
+    from memmix.serve import start_local_server
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        memmix_home = root / ".memmix"
+        agy_log = root / ".gemini" / "antigravity" / "brain" / "agy-py-srv" / ".system_generated" / "logs"
+        cc_dir = root / ".claude" / "projects" / "-tmp-serve-py"
+        cx_dir = root / ".codex" / "sessions" / "2026" / "12" / "15"
+        memmix_home.mkdir(parents=True)
+        agy_log.mkdir(parents=True)
+        cc_dir.mkdir(parents=True)
+        cx_dir.mkdir(parents=True)
+
+        (agy_log / "transcript.jsonl").write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "created_at": "2026-12-15T10:00:00.000Z", "content": "<USER_REQUEST>\nDebug Python local serve\n</USER_REQUEST>"}),
+                    json.dumps({"step_index": 1, "source": "SYSTEM", "type": "CHECKPOINT", "created_at": "2026-12-15T10:00:10.000Z", "content": "# Resuming from a compaction\nContext preserved."}),
+                    json.dumps({"step_index": 2, "source": "MODEL", "type": "GENERIC", "created_at": "2026-12-15T10:00:20.000Z", "content": "Verified localhost server response."}),
+                ]
+            ),
+            encoding="utf-8",
+        )
+        (cc_dir / "cc-py-srv.jsonl").write_text(
+            json.dumps({"type": "user", "timestamp": "2026-12-15T10:05:00.000Z", "cwd": str(root / "demo-proj"), "message": {"role": "user", "content": "Inspect analytics routes"}})
+            + "\n"
+            + json.dumps({"type": "assistant", "timestamp": "2026-12-15T10:05:10.000Z", "message": {"role": "assistant", "model": "claude-sonnet-4-5", "usage": {"input_tokens": 500, "output_tokens": 120}, "content": [{"type": "text", "text": "Analytics routes healthy."}]}}),
+            encoding="utf-8",
+        )
+        (cx_dir / "rollout-py-srv.jsonl").write_text(
+            "\n".join(
+                [
+                    json.dumps({"type": "session_meta", "payload": {"model": "gpt-5-codex"}}),
+                    json.dumps({"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Verify search latency"}]}}),
+                    json.dumps({"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Latency under 5ms."}]}}),
+                ]
+            ),
+            encoding="utf-8",
+        )
+
+        monkeypatch.setenv("MEMMIX_HOME", str(memmix_home))
+        monkeypatch.setenv("MEMMIX_ANTIGRAVITY_DIR", str(root / ".gemini" / "antigravity"))
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(root / ".claude"))
+        monkeypatch.setenv("CODEX_HOME", str(root / ".codex"))
+
+        sync_called = {"count": 0}
+
+        def fake_sync() -> None:
+            sync_called["count"] += 1
+
+        server, port, _index = start_local_server(port=0, open_browser=False, sync_fn=fake_sync)
+        t = threading.Thread(target=server.serve_forever, daemon=True)
+        t.start()
+        try:
+            base = f"http://127.0.0.1:{port}"
+            with urllib.request.urlopen(f"{base}/") as r:
+                html = r.read().decode("utf-8")
+                assert "Memmix Local Command Center" in html
+                assert "127.0.0.1 Command Center" in html
+
+            with urllib.request.urlopen(f"{base}/api/health") as r:
+                assert json.loads(r.read())["ok"] is True
+
+            with urllib.request.urlopen(f"{base}/api/overview?range=all") as r:
+                ov = json.loads(r.read())
+                assert ov["stats"]["sessions"] == 3
+                assert ov["stats"]["compactions"] == 1
+
+            with urllib.request.urlopen(f"{base}/api/sessions") as r:
+                sessions = json.loads(r.read())["sessions"]
+                assert len(sessions) == 3
+                sid = sessions[0]["id"]
+
+            with urllib.request.urlopen(f"{base}/api/sessions/{sid}") as r:
+                detail = json.loads(r.read())
+                assert detail["session"]["id"] == sid
+                assert "handoffMarkdown" in detail
+
+            with urllib.request.urlopen(f"{base}/api/search?q=5ms") as r:
+                sr = json.loads(r.read())
+                assert len(sr["matches"]) == 1
+
+            with urllib.request.urlopen(f"{base}/api/projects") as r:
+                projs = json.loads(r.read())["projects"]
+                assert any(p["name"] == "demo-proj" for p in projs)
+
+            req = urllib.request.Request(
+                f"{base}/api/handoff",
+                data=json.dumps({"sessionId": sid, "toProvider": "claude-code", "cwd": str(root)}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req) as r:
+                ho = json.loads(r.read())
+                assert ho["targetProvider"] == "claude-code"
+                assert Path(ho["handoffMarkdownPath"]).exists()
+
+            sync_req = urllib.request.Request(f"{base}/api/sync", data=b"{}", method="POST")
+            with urllib.request.urlopen(sync_req) as r:
+                sr_sync = json.loads(r.read())
+                assert sr_sync["ok"] is True
+                assert sync_called["count"] == 1
+        finally:
+            server.shutdown()
+            server.server_close()

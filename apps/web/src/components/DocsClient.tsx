@@ -106,6 +106,14 @@ const COMMANDS = [
     pyExample: 'memmix-py open',
   },
   {
+    cmd: 'serve',
+    syntax: 'memmix serve [-p|--port 4545] [--no-open]',
+    pySyntax: 'memmix-py serve [-p|--port 4545] [--no-open]',
+    desc: 'Launch the local-first Memmix Command Center strictly on 127.0.0.1 with Pulse analytics, token & cost breakdown, sub-ms full-text search, interactive Claude Code follow-ups, cross-provider handoff, and Vault sync (alias: local).',
+    example: 'npx memmix serve',
+    pyExample: 'memmix-py serve',
+  },
+  {
     cmd: 'contact',
     syntax: 'memmix contact [--json]',
     pySyntax: 'memmix-py contact [--json]',

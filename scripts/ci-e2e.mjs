@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -219,5 +219,49 @@ if (mongoUri) {
 const pyHandoff = run(pyBin, ['handoff', '--from', 'antigravity', '--to', 'claude-code', '--session', 'agy-e2e-001', '--cwd', root]);
 assert.ok(pyHandoff.includes('claude --resume'));
 console.log('✓ Python CLI scan & handoff parity passed');
+
+// 5. Node CLI Local Command Center (`memmix serve --port 0 --no-open`) HTTP E2E check
+const [srvExe, ...srvPrefix] = nodeBin.split(' ');
+const srvUseShell = process.platform === 'win32' && !srvExe.includes('node');
+const srvProc = spawn(srvExe, [...srvPrefix, 'serve', '--port', '0', '--no-open'], {
+  env,
+  stdio: ['ignore', 'pipe', 'pipe'],
+  shell: srvUseShell,
+});
+try {
+  const srvUrl = await new Promise((resolve, reject) => {
+    let buf = '';
+    const timer = setTimeout(() => reject(new Error(`Timed out waiting for serve URL. Output: ${buf}`)), 10000);
+    srvProc.stdout.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      const m = buf.match(/http:\/\/127\.0\.0\.1:\d+/);
+      if (m) {
+        clearTimeout(timer);
+        resolve(m[0]);
+      }
+    });
+    srvProc.on('exit', (code) => {
+      clearTimeout(timer);
+      reject(new Error(`serve exited early (${code}): ${buf}`));
+    });
+  });
+
+  const htmlRes = await fetch(`${srvUrl}/`);
+  assert.equal(htmlRes.status, 200);
+  const htmlBody = await htmlRes.text();
+  assert.ok(htmlBody.includes('Memmix Local Command Center'));
+
+  const health = await (await fetch(`${srvUrl}/api/health`)).json();
+  assert.equal(health.ok, true);
+
+  const ov = await (await fetch(`${srvUrl}/api/overview?range=all`)).json();
+  assert.ok(ov.stats.sessions >= 3);
+
+  const searchRes = await (await fetch(`${srvUrl}/api/search?q=rate`)).json();
+  assert.ok(searchRes.matches.length >= 1);
+  console.log('✓ Node CLI Local Command Center (`memmix serve`) HTTP endpoints passed');
+} finally {
+  srvProc.kill();
+}
 
 fs.rmSync(root, { recursive: true, force: true });
