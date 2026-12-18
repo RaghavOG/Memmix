@@ -4,6 +4,7 @@ import { runContact } from './commands/contact.js';
 import { runDoctor } from './commands/doctor.js';
 import { runExport } from './commands/export.js';
 import { runHandoff } from './commands/handoff.js';
+import { runImport } from './commands/import.js';
 import { runInit } from './commands/init.js';
 import { runOpen } from './commands/open.js';
 import { runProviders } from './commands/providers.js';
@@ -11,6 +12,7 @@ import { runScan } from './commands/scan.js';
 import { runServe } from './commands/serve.js';
 import { runStatus } from './commands/status.js';
 import { runSync } from './commands/sync.js';
+import { runVault } from './commands/vault.js';
 import { runWatch } from './commands/watch.js';
 
 const program = new Command();
@@ -92,6 +94,17 @@ program
   .option('-p, --port <port>', 'Port for localhost server', '4545')
   .option('--no-open', 'Start server without opening a browser tab')
   .action(runServe);
+
+program
+  .command('import <file>')
+  .description('Import ChatGPT or Claude.ai export (.json or .zip) into your Memmix vault')
+  .option('--from <source>', 'Source format: chatgpt or claude', 'chatgpt')
+  .action(runImport);
+
+program
+  .command('vault [action]')
+  .description('Manage local append-only SHA-256 checksummed vault (status, snapshot, verify)')
+  .action(runVault);
 
 program
   .command('open')

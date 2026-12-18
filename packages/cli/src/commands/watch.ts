@@ -12,7 +12,7 @@ export async function runWatch(opts: { debounce?: string }): Promise<void> {
   }
 
   const debounceMs = Math.max(1000, Number(opts.debounce || 5000));
-  const enabledProviders = (Object.keys(config.providers) as ProviderId[]).filter((id) => config.providers[id].enabled);
+  const enabledProviders = (Object.keys(config.providers) as ProviderId[]).filter((id) => Boolean(config.providers[id]?.enabled));
   const watchPaths = enabledProviders.map((id) => getProviderAdapter(id, config).getBaseDir());
 
   console.log(pc.cyan('Running initial sync before watching...'));

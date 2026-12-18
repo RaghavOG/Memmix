@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
+  archiveBundlesToVault,
   getLogsDir,
   getProviderAdapter,
   loadConfig,
@@ -9,6 +10,7 @@ import {
   saveSyncState,
   type DiscoveredSessionFile,
   type ProviderId,
+  type SessionBundle,
 } from '@memmix/core';
 import pc from 'picocolors';
 import { buildStorageAdapter } from '../storage-factory.js';
@@ -25,7 +27,7 @@ export async function runSync(opts: { full?: boolean; provider?: string; dryRun?
   const state = await loadSyncState();
   const providerIds: ProviderId[] = opts.provider
     ? [opts.provider as ProviderId]
-    : (Object.keys(config.providers) as ProviderId[]).filter((id) => config.providers[id].enabled);
+    : (Object.keys(config.providers) as ProviderId[]).filter((id) => Boolean(config.providers[id]?.enabled));
 
   const pending: Array<{ providerId: ProviderId; file: DiscoveredSessionFile; accountLabel: string }> = [];
 
@@ -71,6 +73,7 @@ export async function runSync(opts: { full?: boolean; provider?: string; dryRun?
   let syncedUpdated = 0;
   let skipped = 0;
   const errors: string[] = [];
+  const archivedBundles: SessionBundle[] = [];
 
   try {
     for (const item of pending) {
@@ -86,6 +89,7 @@ export async function runSync(opts: { full?: boolean; provider?: string; dryRun?
           skipped++;
           continue;
         }
+        archivedBundles.push(bundle);
         await storage.upsertSession(bundle.session);
         await storage.upsertMessages(bundle.session.id, bundle.messages);
         state.files[item.file.filePath] = {
@@ -126,6 +130,9 @@ export async function runSync(opts: { full?: boolean; provider?: string; dryRun?
   }
 
   await saveSyncState(state);
+  if (archivedBundles.length > 0) {
+    await archiveBundlesToVault(archivedBundles).catch(() => undefined);
+  }
 
   const logLine = `[${now}] synced=${synced} skipped=${skipped} errors=${errors.length} storage=${storage.name}\n`;
   await fs.appendFile(path.join(getLogsDir(), 'sync.log'), logLine, 'utf8').catch(() => undefined);

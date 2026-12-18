@@ -307,6 +307,9 @@ def test_local_serve_http_server(monkeypatch) -> None:
         monkeypatch.setenv("MEMMIX_ANTIGRAVITY_DIR", str(root / ".gemini" / "antigravity"))
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(root / ".claude"))
         monkeypatch.setenv("CODEX_HOME", str(root / ".codex"))
+        monkeypatch.setenv("CURSOR_DATA_DIR", str(root / ".cursor"))
+        monkeypatch.setenv("GEMINI_CLI_HOME", str(root / ".gemini" / "tmp"))
+        monkeypatch.setenv("COPILOT_HOME", str(root / ".copilot"))
 
         sync_called = {"count": 0}
 
@@ -365,6 +368,147 @@ def test_local_serve_http_server(monkeypatch) -> None:
                 sr_sync = json.loads(r.read())
                 assert sr_sync["ok"] is True
                 assert sync_called["count"] == 1
+
+            with urllib.request.urlopen(f"{base}/api/facts") as r:
+                assert isinstance(json.loads(r.read())["facts"], list)
+
+            with urllib.request.urlopen(f"{base}/api/gallery") as r:
+                assert isinstance(json.loads(r.read())["items"], list)
+
+            ver_req = urllib.request.Request(f"{base}/api/vault/verify", data=b"{}", method="POST")
+            with urllib.request.urlopen(ver_req) as r:
+                v_res = json.loads(r.read())
+                assert v_res["ok"] is True
+                assert v_res["verifiedBlobs"] == 4
+
+            imp_req = urllib.request.Request(
+                f"{base}/api/import",
+                data=json.dumps({
+                    "source": "claude-web",
+                    "rawJson": json.dumps([
+                        {
+                            "uuid": "cw-srv-1",
+                            "name": "Python FTS5 tuning",
+                            "chat_messages": [
+                                {"uuid": "m1", "sender": "human", "text": "Tune sqlite FTS5"},
+                                {"uuid": "m2", "sender": "assistant", "text": "Use unicode61 tokenizer."},
+                            ],
+                        }
+                    ]),
+                }).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(imp_req) as r:
+                imp_res = json.loads(r.read())
+                assert imp_res["ok"] is True
+                assert imp_res["importedCount"] == 1
         finally:
             server.shutdown()
             server.server_close()
+            _index.close()
+
+
+def test_extra_providers_vault_tamper_and_zip_import(monkeypatch) -> None:
+    import json
+    import sqlite3
+    import zipfile
+    from memmix.importers import import_web_history
+    from memmix.providers.extra import CopilotCliProvider, CursorProvider, GeminiCliProvider
+    from memmix.vault import FtsSearchEngine, verify_vault_integrity
+    from memmix.config import get_vault_dir
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        memmix_home = root / ".memmix"
+        cur_dir = root / "cursor-data"
+        gem_dir = root / "gemini-tmp" / "hash1" / "chats"
+        cop_dir = root / "copilot" / "session-state"
+        memmix_home.mkdir(parents=True)
+        (cur_dir / "ws1").mkdir(parents=True)
+        gem_dir.mkdir(parents=True)
+        cop_dir.mkdir(parents=True)
+
+        # Cursor state.vscdb
+        db = sqlite3.connect(str(cur_dir / "ws1" / "state.vscdb"))
+        db.execute("CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
+        db.execute(
+            "INSERT INTO ItemTable VALUES (?, ?)",
+            (
+                "workbench.panel.aichat.view.aichat.chatdata",
+                json.dumps({"tabs": [{"chatTitle": "Py Cursor Test", "bubbles": [{"type": 1, "text": "Refactor SQL"}, {"type": 2, "text": "Done."}]}]}),
+            ),
+        )
+        db.commit()
+        db.close()
+
+        # Gemini CLI
+        (gem_dir / "session-gem-1.json").write_text(
+            json.dumps({"sessionId": "gem-1", "messages": [{"type": "user", "content": "Hello Gemini CLI"}, {"type": "gemini", "content": "Hi!", "tokens": {"input": 100, "output": 20}}]}),
+            encoding="utf-8",
+        )
+
+        # Copilot CLI
+        (cop_dir / "cop-py-1.jsonl").write_text(
+            json.dumps({"type": "user.message", "data": {"content": "Fix CI workflow"}}) + "\n" + json.dumps({"type": "assistant.message", "data": {"content": "Updated YAML."}}),
+            encoding="utf-8",
+        )
+
+        monkeypatch.setenv("MEMMIX_HOME", str(memmix_home))
+        monkeypatch.setenv("CURSOR_DATA_DIR", str(cur_dir))
+        monkeypatch.setenv("GEMINI_CLI_HOME", str(root / "gemini-tmp"))
+        monkeypatch.setenv("COPILOT_HOME", str(root / "copilot"))
+
+        c_files = CursorProvider().discover()
+        assert len(c_files) == 1
+        assert CursorProvider().parse(c_files[0], "dev", "acc", True).session.title == "Py Cursor Test"
+
+        g_files = GeminiCliProvider().discover()
+        assert len(g_files) == 1
+        assert GeminiCliProvider().parse(g_files[0], "dev", "acc", True).session.total_input_tokens == 100
+
+        cop_files = CopilotCliProvider().discover()
+        assert len(cop_files) == 1
+        assert CopilotCliProvider().parse(cop_files[0], "dev", "acc", True).session.title == "Fix CI workflow"
+
+        # ZIP import for ChatGPT
+        zip_path = root / "chatgpt.zip"
+        with zipfile.ZipFile(zip_path, "w") as zf:
+            zf.writestr(
+                "conversations.json",
+                json.dumps([
+                    {
+                        "id": "cg-py-1",
+                        "title": "Zip import test",
+                        "current_node": "n2",
+                        "mapping": {
+                            "n1": {"id": "n1", "parent": None, "message": {"author": {"role": "user"}, "content": {"parts": ["Secret postgres://u:MySecret99@db:5432/x"]}}},
+                            "n2": {"id": "n2", "parent": "n1", "message": {"author": {"role": "assistant"}, "content": {"parts": ["Tuned index."]}}},
+                        },
+                    }
+                ]),
+            )
+        imp = import_web_history("chatgpt", file_path=zip_path, device_id="dev", redact=True)
+        assert imp["importedCount"] == 1
+        imported_txt = Path(imp["targetDir"], "cg-py-1.json").read_text(encoding="utf-8")
+        assert "MySecret99" not in imported_txt
+
+        # FTS5 + Vault tamper test
+        from memmix.vault import archive_bundles_to_vault
+        b = GeminiCliProvider().parse(g_files[0], "dev", "acc", True)
+        assert b is not None
+        archive_bundles_to_vault([b])
+        assert verify_vault_integrity()["ok"] is True
+
+        fts = FtsSearchEngine()
+        fts.index_bundles([b])
+        res = fts.search("Gemini")
+        fts.close()
+        assert res is not None and len(res["matches"]) >= 1
+
+        # Tamper blob and verify failure caught
+        blob = next((get_vault_dir() / "blobs").glob("*.json"))
+        blob.write_text('{"tampered":true}', encoding="utf-8")
+        bad = verify_vault_integrity()
+        assert bad["ok"] is False
+        assert any("checksum mismatch" in e for e in bad["errors"])

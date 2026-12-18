@@ -23,11 +23,25 @@ export function getRepoCacheDir(): string {
   return path.join(getMemmixHome(), 'repos');
 }
 
+export function getVaultDir(): string {
+  return path.join(getMemmixHome(), 'vault');
+}
+
+export function getImportsDir(): string {
+  return path.join(getMemmixHome(), 'imports');
+}
+
+export function getFtsDbPath(): string {
+  return path.join(getMemmixHome(), 'index.db');
+}
+
 export async function ensureMemmixDirs(): Promise<void> {
   const home = getMemmixHome();
   await fs.mkdir(home, { recursive: true, mode: 0o700 });
   await fs.mkdir(getLogsDir(), { recursive: true, mode: 0o700 });
   await fs.mkdir(path.join(home, 'secrets'), { recursive: true, mode: 0o700 });
+  await fs.mkdir(path.join(getVaultDir(), 'blobs'), { recursive: true, mode: 0o700 });
+  await fs.mkdir(getImportsDir(), { recursive: true, mode: 0o700 });
 }
 
 export function createDefaultConfig(deviceId = os.hostname().toLowerCase().replace(/[^a-z0-9-_]/g, '-')): MemmixConfig {
@@ -41,6 +55,11 @@ export function createDefaultConfig(deviceId = os.hostname().toLowerCase().repla
       antigravity: { enabled: true, accountLabel: 'default' },
       'claude-code': { enabled: true, accountLabel: 'default' },
       codex: { enabled: true, accountLabel: 'default' },
+      cursor: { enabled: true, accountLabel: 'default' },
+      'gemini-cli': { enabled: true, accountLabel: 'default' },
+      'copilot-cli': { enabled: true, accountLabel: 'default' },
+      chatgpt: { enabled: true, accountLabel: 'default' },
+      'claude-web': { enabled: true, accountLabel: 'default' },
     },
     github: {
       repo: '',

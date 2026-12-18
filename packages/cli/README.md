@@ -46,6 +46,10 @@ memmix watch
 | **Antigravity** | `~/.gemini/antigravity/brain/<session-id>/.system_generated/logs/transcript.jsonl` |
 | **Claude Code** | `~/.claude/projects/<encoded-cwd>/<session-id>.jsonl` |
 | **OpenAI Codex** | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` |
+| **Cursor** | `~/.cursor/chats/*` & `Cursor/User/workspaceStorage/*/state.vscdb` |
+| **Gemini CLI** | `~/.gemini/tmp/*/chats/session-*.json` |
+| **GitHub Copilot CLI** | `~/.copilot/session-state/*.jsonl` |
+| **ChatGPT / Claude.ai** | Imported via `memmix import <file.json\|.zip> --from chatgpt\|claude` |
 
 ---
 
@@ -90,7 +94,9 @@ memmix handoff --from antigravity --to claude-code --launch
 | `memmix export` | Export local chats as Markdown or JSON (`-f md\|json`, `-o <dir>`, `-p provider`) |
 | `memmix handoff` | Copy & continue a chat across providers (alias: `memmix continue`) |
 | `memmix open` | Open the Memmix web dashboard in your browser (aliases: `ui`, `dashboard`) |
-| `memmix serve` | Launch the local-first Command Center on `127.0.0.1:4545` with analytics, search, handoff & live sync (alias: `local`) |
+| `memmix serve` | Launch the local-first Command Center on `127.0.0.1:4545` with Live SSE, SQLite FTS5 search, Facts, Gallery, Diffs, Settings & Vault verify (alias: `local`) |
+| `memmix import` | Import ChatGPT or Claude.ai export (`.json`/`.zip`) into your archive |
+| `memmix vault` | Manage local append-only SHA-256 checksummed vault (`status`, `snapshot`, `verify`) |
 | `memmix contact` | Show maintainer contact details (`--json`) |
 | `memmix help` | Display help for any command |
 

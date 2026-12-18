@@ -29,7 +29,11 @@ test('LocalSessionIndex indexes Antigravity, Claude Code, and Codex chats accura
     MEMMIX_ANTIGRAVITY_DIR: process.env.MEMMIX_ANTIGRAVITY_DIR,
     CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
     CODEX_HOME: process.env.CODEX_HOME,
+    CURSOR_DATA_DIR: process.env.CURSOR_DATA_DIR,
+    GEMINI_CLI_HOME: process.env.GEMINI_CLI_HOME,
+    COPILOT_HOME: process.env.COPILOT_HOME,
   };
+  let index: LocalSessionIndex | null = null;
 
   try {
     const agyDir = path.join(root, '.gemini', 'antigravity');
@@ -138,8 +142,11 @@ test('LocalSessionIndex indexes Antigravity, Claude Code, and Codex chats accura
     process.env.MEMMIX_ANTIGRAVITY_DIR = agyDir;
     process.env.CLAUDE_CONFIG_DIR = claudeDir;
     process.env.CODEX_HOME = codexDir;
+    process.env.CURSOR_DATA_DIR = path.join(root, '.cursor');
+    process.env.GEMINI_CLI_HOME = path.join(root, '.gemini', 'tmp');
+    process.env.COPILOT_HOME = path.join(root, '.copilot');
 
-    const index = new LocalSessionIndex();
+    index = new LocalSessionIndex();
     await index.refresh(true);
 
     const allSessions = await index.listSessions();
@@ -166,7 +173,21 @@ test('LocalSessionIndex indexes Antigravity, Claude Code, and Codex chats accura
     assert.equal(overview.stats.compactions, 1);
     assert.ok(overview.stats.estimatedCostUsd >= 0);
     assert.ok(overview.spendByProvider.length >= 1);
+    assert.ok(overview.spendByProject.length >= 1);
+    assert.ok(overview.mostActiveProjects.length >= 1);
+
+    const facts = await index.getFacts();
+    assert.ok(facts.some((f) => f.kind === 'compaction'));
+    assert.ok(facts.some((f) => f.kind === 'command' && f.text.includes('pnpm test')));
+
+    const verify = await index.verifyVault();
+    assert.equal(verify.ok, true);
+    assert.equal(verify.verifiedBlobs, 3);
+
+    const savedCfg = await index.saveEditableConfig({ deviceId: 'test-dev-renamed', redactSecrets: true });
+    assert.equal(savedCfg.deviceId, 'test-dev-renamed');
   } finally {
+    index?.close();
     for (const [k, v] of Object.entries(prevEnv)) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;

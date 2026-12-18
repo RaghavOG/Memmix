@@ -28,11 +28,25 @@ def get_repo_cache_dir() -> Path:
     return get_memmix_home() / "repos"
 
 
+def get_vault_dir() -> Path:
+    return get_memmix_home() / "vault"
+
+
+def get_imports_dir() -> Path:
+    return get_memmix_home() / "imports"
+
+
+def get_fts_db_path() -> Path:
+    return get_memmix_home() / "index.db"
+
+
 def ensure_memmix_dirs() -> None:
     home = get_memmix_home()
     home.mkdir(parents=True, exist_ok=True)
     get_logs_dir().mkdir(parents=True, exist_ok=True)
     (home / "secrets").mkdir(parents=True, exist_ok=True)
+    (get_vault_dir() / "blobs").mkdir(parents=True, exist_ok=True)
+    get_imports_dir().mkdir(parents=True, exist_ok=True)
 
 
 def create_default_config(device_id: str | None = None) -> dict[str, Any]:
@@ -47,6 +61,11 @@ def create_default_config(device_id: str | None = None) -> dict[str, Any]:
             "antigravity": {"enabled": True, "accountLabel": "default"},
             "claude-code": {"enabled": True, "accountLabel": "default"},
             "codex": {"enabled": True, "accountLabel": "default"},
+            "cursor": {"enabled": True, "accountLabel": "default"},
+            "gemini-cli": {"enabled": True, "accountLabel": "default"},
+            "copilot-cli": {"enabled": True, "accountLabel": "default"},
+            "chatgpt": {"enabled": True, "accountLabel": "default"},
+            "claude-web": {"enabled": True, "accountLabel": "default"},
         },
         "github": {"repo": "", "branch": "main"},
         "mongodb": {"database": "memmix", "sessionsCollection": "sessions", "messagesCollection": "messages"},

@@ -41,6 +41,7 @@ export async function runStatus(): Promise<void> {
   console.log(pc.bold('Providers:'));
   for (const id of Object.keys(config.providers) as ProviderId[]) {
     const p = config.providers[id];
+    if (!p) continue;
     console.log(
       `  ${p.enabled ? pc.green('✓') : pc.dim('○')} ${id.padEnd(13)} account=${pc.cyan(p.accountLabel)}`
     );

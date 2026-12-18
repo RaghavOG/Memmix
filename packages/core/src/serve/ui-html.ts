@@ -9,6 +9,7 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
       --bg: #080a0d;
       --panel: #0b0e12;
       --panel-2: #0f1318;
+      --card-sub: #080a0d;
       --border: #1f2733;
       --border-hi: #2b3647;
       --text: #e2e8f0;
@@ -22,6 +23,17 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
       --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
+    html.theme-light {
+      --bg: #f4f6f9;
+      --panel: #ffffff;
+      --panel-2: #f8fafc;
+      --card-sub: #f1f5f9;
+      --border: #e2e8f0;
+      --border-hi: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --dim: #64748b;
+    }
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 13px; }
     button, input, select, textarea { font-family: inherit; color: inherit; }
@@ -30,21 +42,21 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
     .app { display: flex; height: 100vh; overflow: hidden; }
     .sidebar { width: 224px; background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; }
     .brand { padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 10px; }
-    .brand-mark { width: 30px; height: 30px; border: 1px solid rgba(245,158,11,0.55); background: rgba(245,158,11,0.12); color: #fbbf24; font-family: var(--mono); font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 14px; }
+    .brand-mark { width: 30px; height: 30px; border: 1px solid rgba(245,158,11,0.55); background: rgba(245,158,11,0.12); color: #f59e0b; font-family: var(--mono); font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 14px; }
     .nav { padding: 10px 8px; flex: 1; display: flex; flex-direction: column; gap: 3px; overflow-y: auto; }
     .nav-btn { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; background: transparent; border: 1px solid transparent; padding: 8px 10px; text-align: left; cursor: pointer; color: var(--muted); font-size: 12.5px; transition: all 0.12s; }
-    .nav-btn:hover { color: var(--text); background: #11161e; }
-    .nav-btn.active { color: #fde68a; background: rgba(245,158,11,0.1); border-color: rgba(245,158,11,0.35); }
-    .pill { font-family: var(--mono); font-size: 10px; padding: 1px 6px; border: 1px solid var(--border-hi); background: #11161d; color: var(--muted); }
+    .nav-btn:hover { color: var(--text); background: rgba(148,163,184,0.08); }
+    .nav-btn.active { color: #f59e0b; background: rgba(245,158,11,0.12); border-color: rgba(245,158,11,0.35); }
+    .pill { font-family: var(--mono); font-size: 10px; padding: 1px 6px; border: 1px solid var(--border-hi); background: var(--panel-2); color: var(--muted); }
     .sidebar-foot { padding: 10px 14px; border-top: 1px solid var(--border); font-family: var(--mono); font-size: 10px; color: var(--dim); }
     .main { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
-    .topbar { height: 52px; border-bottom: 1px solid var(--border); background: var(--panel); padding: 0 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; }
-    .search-box { flex: 1; max-width: 460px; position: relative; }
+    .topbar { height: 52px; border-bottom: 1px solid var(--border); background: var(--panel); padding: 0 18px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0; }
+    .search-box { flex: 1; max-width: 420px; position: relative; }
     .search-box input { width: 100%; background: var(--bg); border: 1px solid var(--border); padding: 7px 60px 7px 12px; font-family: var(--mono); font-size: 12px; outline: none; }
     .search-box input:focus { border-color: rgba(245,158,11,0.65); }
     .kbd-hint { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-family: var(--mono); font-size: 10px; color: var(--dim); border: 1px solid var(--border); padding: 1px 5px; }
-    .btn { background: #11161d; border: 1px solid var(--border-hi); padding: 6px 11px; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
-    .btn:hover { border-color: var(--amber); color: #fde68a; }
+    .btn { background: var(--panel-2); border: 1px solid var(--border-hi); padding: 6px 10px; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+    .btn:hover { border-color: var(--amber); color: #f59e0b; }
     .btn-primary { background: var(--amber); border-color: var(--amber); color: #080a0d; font-weight: 600; }
     .btn-primary:hover { background: #fbbf24; color: #080a0d; }
     .btn:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -57,34 +69,48 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
     .card-click { cursor: pointer; transition: border-color 0.12s; }
     .card-click:hover { border-color: rgba(245,158,11,0.55); }
     .label { font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); }
-    .metric-val { font-size: 22px; font-weight: 700; margin-top: 6px; font-family: var(--mono); }
+    .metric-val { font-size: 21px; font-weight: 700; margin-top: 6px; font-family: var(--mono); display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+    .delta-pos { font-size: 10.5px; color: #10b981; font-weight: 600; }
+    .delta-neg { font-size: 10.5px; color: #f43f5e; font-weight: 600; }
     .badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 6px; font-family: var(--mono); font-size: 10px; border: 1px solid var(--border-hi); }
-    .b-antigravity { color: #fcd34d; border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.1); }
-    .b-claude-code { color: #fdba74; border-color: rgba(251,146,60,0.4); background: rgba(251,146,60,0.1); }
-    .b-codex { color: #6ee7b7; border-color: rgba(16,185,129,0.4); background: rgba(16,185,129,0.1); }
-    .b-live { color: #34d399; border-color: rgba(16,185,129,0.45); background: rgba(16,185,129,0.12); }
-    .b-warn { color: #fda4af; border-color: rgba(244,63,94,0.4); background: rgba(244,63,94,0.1); }
+    .b-antigravity { color: #f59e0b; border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.1); }
+    .b-claude-code { color: #fb923c; border-color: rgba(251,146,60,0.4); background: rgba(251,146,60,0.1); }
+    .b-codex { color: #10b981; border-color: rgba(16,185,129,0.4); background: rgba(16,185,129,0.1); }
+    .b-cursor { color: #38bdf8; border-color: rgba(56,189,248,0.4); background: rgba(56,189,248,0.1); }
+    .b-gemini-cli { color: #818cf8; border-color: rgba(129,140,248,0.4); background: rgba(129,140,248,0.1); }
+    .b-copilot-cli { color: #a78bfa; border-color: rgba(167,139,250,0.4); background: rgba(167,139,250,0.1); }
+    .b-chatgpt { color: #2dd4bf; border-color: rgba(45,212,191,0.4); background: rgba(45,212,191,0.1); }
+    .b-claude-web { color: #fb7185; border-color: rgba(251,113,133,0.4); background: rgba(251,113,133,0.1); }
+    .b-live { color: #10b981; border-color: rgba(16,185,129,0.45); background: rgba(16,185,129,0.12); }
+    .b-warn { color: #f43f5e; border-color: rgba(244,63,94,0.4); background: rgba(244,63,94,0.1); }
     .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; background: var(--emerald); }
-    .bar-track { height: 6px; background: #141a23; overflow: hidden; margin-top: 5px; }
+    .bar-track { height: 6px; background: rgba(148,163,184,0.14); overflow: hidden; margin-top: 5px; display: flex; }
     .bar-fill { height: 100%; background: var(--amber); }
-    .split-sessions { display: grid; grid-template-columns: 330px minmax(0, 1fr); height: 100%; margin: -20px; }
+    .bar-fail { height: 100%; background: var(--rose); }
+    .split-sessions { display: grid; grid-template-columns: 340px minmax(0, 1fr); height: 100%; margin: -20px; }
     .sess-list { border-right: 1px solid var(--border); background: var(--panel); overflow-y: auto; display: flex; flex-direction: column; }
-    .sess-item { padding: 11px 14px; border-bottom: 1px solid #141a22; cursor: pointer; text-align: left; background: transparent; border-left: 2px solid transparent; width: 100%; border-top: 0; border-right: 0; }
-    .sess-item:hover { background: #10151d; }
-    .sess-item.active { background: #131923; border-left-color: var(--amber); }
+    .sess-item { padding: 11px 14px; border-bottom: 1px solid var(--border); cursor: pointer; text-align: left; background: transparent; border-left: 2px solid transparent; width: 100%; border-top: 0; border-right: 0; }
+    .sess-item:hover { background: rgba(148,163,184,0.06); }
+    .sess-item.active { background: rgba(245,158,11,0.08); border-left-color: var(--amber); }
     .sess-detail { overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
-    .msg { border: 1px solid var(--border); border-left-width: 3px; background: #0c1016; padding: 12px 14px; }
+    .msg { border: 1px solid var(--border); border-left-width: 3px; background: var(--panel-2); padding: 12px 14px; }
     .msg-user { border-left-color: var(--amber); }
     .msg-assistant { border-left-color: var(--emerald); }
     .msg-system { border-left-color: var(--dim); }
     .msg-tool { border-left-color: var(--sky); }
     .msg-body { white-space: pre-wrap; word-break: break-word; line-height: 1.55; margin-top: 8px; font-size: 13px; }
-    .code-box { background: #06080b; border: 1px solid var(--border); padding: 10px 12px; font-family: var(--mono); font-size: 11.5px; overflow-x: auto; white-space: pre-wrap; }
-    .tabs { display: inline-flex; border: 1px solid var(--border); background: var(--panel); padding: 2px; gap: 2px; }
-    .tab-btn { background: transparent; border: 0; padding: 5px 10px; font-family: var(--mono); font-size: 11px; color: var(--muted); cursor: pointer; }
-    .tab-btn.active { background: rgba(245,158,11,0.16); color: #fcd34d; }
+    .code-box { background: var(--bg); border: 1px solid var(--border); padding: 10px 12px; font-family: var(--mono); font-size: 11.5px; overflow-x: auto; white-space: pre-wrap; }
+    .diff-box { background: var(--bg); border: 1px solid var(--border); font-family: var(--mono); font-size: 11px; overflow-x: auto; margin-top: 6px; }
+    .diff-del { background: rgba(244,63,94,0.16); color: #fda4af; padding: 2px 10px; white-space: pre-wrap; }
+    .diff-add { background: rgba(16,185,129,0.15); color: #6ee7b7; padding: 2px 10px; white-space: pre-wrap; }
+    .diff-ctx { color: var(--muted); padding: 2px 10px; white-space: pre-wrap; }
+    html.theme-light .diff-del { color: #be123c; }
+    html.theme-light .diff-add { color: #047857; }
+    .tabs { display: inline-flex; border: 1px solid var(--border); background: var(--panel); padding: 2px; gap: 2px; flex-wrap: wrap; }
+    .tab-btn { background: transparent; border: 0; padding: 4px 8px; font-family: var(--mono); font-size: 10.5px; color: var(--muted); cursor: pointer; }
+    .tab-btn.active { background: rgba(245,158,11,0.18); color: #f59e0b; font-weight: 600; }
     .modal-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(15,23,42,0.45); backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center; padding: 16px; }
-    .modal { width: 100%; max-width: 580px; background: var(--panel-2); border: 1px solid var(--border-hi); padding: 18px; max-height: 85vh; overflow-y: auto; }
+    .modal { width: 100%; max-width: 600px; background: var(--panel-2); border: 1px solid var(--border-hi); padding: 18px; max-height: 85vh; overflow-y: auto; }
     .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
     .toast { position: fixed; right: 18px; bottom: 18px; z-index: 80; background: #111827; border: 1px solid rgba(16,185,129,0.5); color: #a7f3d0; padding: 10px 14px; font-family: var(--mono); font-size: 11.5px; }
     details summary { cursor: pointer; font-family: var(--mono); font-size: 11px; color: var(--muted); }
@@ -93,7 +119,7 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
       .cols-3 { grid-template-columns: 1fr; }
       .cols-2 { grid-template-columns: 1fr; }
       .split-sessions { grid-template-columns: 1fr; height: auto; }
-      .sidebar { width: 180px; }
+      .sidebar { width: 184px; }
     }
     @media (max-width: 720px) {
       .sidebar { display: none; }
@@ -113,10 +139,13 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
       <nav class="nav" id="nav">
         <button class="nav-btn active" data-view="pulse"><span>Pulse Overview</span><span class="pill" id="badge-live">0</span></button>
         <button class="nav-btn" data-view="sessions"><span>Sessions</span><span class="pill" id="badge-sessions">0</span></button>
-        <button class="nav-btn" data-view="search"><span>Full-Text Search</span><span class="pill">/</span></button>
+        <button class="nav-btn" data-view="search"><span>Full-Text Search</span><span class="pill">FTS5</span></button>
         <button class="nav-btn" data-view="analytics"><span>Token &amp; Cost</span></button>
         <button class="nav-btn" data-view="projects"><span>Projects</span><span class="pill" id="badge-projects">0</span></button>
+        <button class="nav-btn" data-view="facts"><span>Facts &amp; Fixes</span><span class="pill" id="badge-facts">0</span></button>
+        <button class="nav-btn" data-view="gallery"><span>Artifact Gallery</span><span class="pill" id="badge-gallery">0</span></button>
         <button class="nav-btn" data-view="vault"><span>Vault &amp; Sync</span></button>
+        <button class="nav-btn" data-view="settings"><span>Settings</span></button>
       </nav>
       <div class="sidebar-foot" id="sidebar-foot">
         Device: detecting...<br/>
@@ -127,15 +156,17 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
     <div class="main">
       <header class="topbar">
         <div class="row" style="gap:10px;">
-          <strong id="view-title" style="font-size:14px;">Pulse</strong>
-          <span class="badge b-live"><span class="dot"></span> Local Live</span>
+          <strong id="view-title" style="font-size:14px;">Pulse Overview</strong>
+          <span class="badge b-live" id="sse-badge"><span class="dot"></span> Live SSE</span>
         </div>
         <div class="search-box">
           <input id="global-search" placeholder="Search every message, tool, project..." />
           <span class="kbd-hint">Ctrl+K</span>
         </div>
-        <div class="row">
+        <div class="row" style="gap:6px;">
+          <button class="btn" id="btn-new-sess">+ New Session</button>
           <button class="btn" id="btn-palette">Commands</button>
+          <button class="btn" id="btn-theme">Theme</button>
           <button class="btn btn-primary" id="btn-sync-top">Sync Now</button>
         </div>
       </header>
@@ -148,17 +179,24 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
 
   <script>
     (function () {
+      var savedTheme = (window.localStorage && window.localStorage.getItem('memmix_theme')) || 'dark';
+      if (savedTheme === 'light') document.documentElement.classList.add('theme-light');
+
       var state = {
         view: 'pulse',
         range: '7',
         spendTab: 'model',
         providerFilter: 'all',
+        factFilter: 'all',
         sessionSearch: '',
         selectedSessionId: null,
         cleanMode: true,
         overview: null,
         sessions: [],
         projects: [],
+        facts: [],
+        gallery: [],
+        config: null,
         detail: null,
         searchResult: null
       };
@@ -186,6 +224,16 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         return '$' + n.toFixed(2);
       }
 
+      function fmtDur(sec) {
+        sec = Math.max(0, Number(sec || 0));
+        if (sec < 60) return sec + 's';
+        var m = Math.floor(sec / 60);
+        var s = sec % 60;
+        if (m < 60) return m + 'm ' + (s < 10 ? '0' : '') + s + 's';
+        var h = Math.floor(m / 60);
+        return h + 'h ' + (m % 60) + 'm';
+      }
+
       function relTime(iso) {
         var ms = Date.now() - new Date(iso).getTime();
         if (isNaN(ms) || ms < 0) return 'just now';
@@ -197,10 +245,28 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         return Math.floor(hrs / 24) + 'd ago';
       }
 
+      var PROV_NAMES = {
+        'antigravity': 'Antigravity',
+        'claude-code': 'Claude Code',
+        'codex': 'OpenAI Codex',
+        'cursor': 'Cursor',
+        'gemini-cli': 'Gemini CLI',
+        'copilot-cli': 'Copilot CLI',
+        'chatgpt': 'ChatGPT',
+        'claude-web': 'Claude.ai'
+      };
+
       function provBadge(p) {
         var cls = 'b-' + p;
-        var label = p === 'claude-code' ? 'Claude Code' : p === 'codex' ? 'OpenAI Codex' : 'Antigravity';
-        return '<span class="badge ' + cls + '">' + label + '</span>';
+        var label = PROV_NAMES[p] || p;
+        return '<span class="badge ' + cls + '">' + esc(label) + '</span>';
+      }
+
+      function deltaTag(val, invertGood) {
+        if (val === null || val === undefined) return '';
+        var sign = val > 0 ? '+' : '';
+        var good = invertGood ? val <= 0 : val >= 0;
+        return '<span class="' + (good ? 'delta-pos' : 'delta-neg') + '">' + sign + val + '%</span>';
       }
 
       function toast(msg) {
@@ -208,7 +274,7 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         el.textContent = msg;
         el.style.display = 'block';
         clearTimeout(window.__memmixToast);
-        window.__memmixToast = setTimeout(function () { el.style.display = 'none'; }, 2800);
+        window.__memmixToast = setTimeout(function () { el.style.display = 'none'; }, 3000);
       }
 
       function api(path, opts) {
@@ -231,36 +297,82 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
       function sparkSvg(vals, color) {
         if (!vals || vals.length < 2) vals = [0, 1, 0, 2, 1];
         var max = Math.max.apply(null, vals.concat([1]));
-        var w = 140, h = 26;
+        var w = 140, h = 24;
         var pts = vals.map(function (v, i) {
           var x = (i / Math.max(1, vals.length - 1)) * w;
           var y = h - 3 - ((v / max) * (h - 6));
           return x.toFixed(1) + ',' + y.toFixed(1);
         }).join(' ');
-        return '<svg width="100%" height="26" viewBox="0 0 140 26" preserveAspectRatio="none"><polyline fill="none" stroke="' + (color || '#f59e0b') + '" stroke-width="1.6" points="' + pts + '"/></svg>';
+        return '<svg width="100%" height="24" viewBox="0 0 140 24" preserveAspectRatio="none"><polyline fill="none" stroke="' + (color || '#f59e0b') + '" stroke-width="1.6" points="' + pts + '"/></svg>';
+      }
+
+      function renderDiffBlock(tc) {
+        var inp = tc.input;
+        if (!inp) return '';
+        if (typeof inp === 'string') {
+          try { inp = JSON.parse(inp); } catch (e) { inp = { raw: inp }; }
+        }
+        var oldTxt = inp.old_string || inp.TargetContent || inp.oldText || inp.old_str || '';
+        var newTxt = inp.new_string || inp.ReplacementContent || inp.newText || inp.new_str || inp.content || inp.CodeContent || '';
+        var patchTxt = inp.patch || inp.diff || inp.raw || '';
+        if (!oldTxt && !newTxt && !patchTxt) {
+          return '<div class="code-box" style="margin-top:6px;">' + esc(JSON.stringify(inp, null, 2).slice(0, 2000)) + '</div>';
+        }
+
+        var linesHtml = '';
+        if (oldTxt || newTxt) {
+          if (oldTxt) {
+            oldTxt.split(/\\r?\\n/).slice(0, 40).forEach(function (ln) {
+              linesHtml += '<div class="diff-del">- ' + esc(ln) + '</div>';
+            });
+          }
+          if (newTxt) {
+            newTxt.split(/\\r?\\n/).slice(0, 60).forEach(function (ln) {
+              linesHtml += '<div class="diff-add">+ ' + esc(ln) + '</div>';
+            });
+          }
+        } else if (patchTxt) {
+          patchTxt.split(/\\r?\\n/).slice(0, 80).forEach(function (ln) {
+            var cls = ln.charAt(0) === '+' ? 'diff-add' : ln.charAt(0) === '-' ? 'diff-del' : 'diff-ctx';
+            linesHtml += '<div class="' + cls + '">' + esc(ln) + '</div>';
+          });
+        }
+        var fileLabel = inp.file_path || inp.TargetFile || inp.path || '';
+        return '<div class="diff-box">' +
+          (fileLabel ? '<div class="diff-ctx" style="border-bottom:1px solid var(--border); font-weight:600;">' + esc(fileLabel) + '</div>' : '') +
+          linesHtml +
+        '</div>';
       }
 
       function loadAll() {
         return Promise.all([
           api('/api/overview?range=' + encodeURIComponent(state.range)),
           api('/api/sessions'),
-          api('/api/projects')
+          api('/api/projects'),
+          api('/api/facts'),
+          api('/api/gallery'),
+          api('/api/config')
         ]).then(function (res) {
           state.overview = res[0];
           state.sessions = res[1].sessions || [];
           state.projects = res[2].projects || [];
+          state.facts = res[3].facts || [];
+          state.gallery = res[4].items || [];
+          state.config = res[5].config || null;
           document.getElementById('badge-live').textContent = String((state.overview.liveNow || []).length);
           document.getElementById('badge-sessions').textContent = String(state.sessions.length);
           document.getElementById('badge-projects').textContent = String(state.projects.length);
+          document.getElementById('badge-facts').textContent = String(state.facts.length);
+          document.getElementById('badge-gallery').textContent = String(state.gallery.length);
           document.getElementById('sidebar-foot').innerHTML =
-            'Device: <strong style="color:#e2e8f0;">' + esc(state.overview.deviceId) + '</strong><br/>' +
+            'Device: <strong style="color:var(--text);">' + esc(state.overview.deviceId) + '</strong><br/>' +
             'Storage: ' + esc(state.overview.vault.storage) + '<br/>100% local · localhost only';
           if (!state.selectedSessionId && state.sessions.length > 0) {
             state.selectedSessionId = state.sessions[0].id;
           }
           render();
         }).catch(function (err) {
-          document.getElementById('content').innerHTML = '<div class="card" style="color:#fda4af;">Failed to load local data: ' + esc(err.message) + '</div>';
+          document.getElementById('content').innerHTML = '<div class="card" style="color:#f43f5e;">Failed to load local data: ' + esc(err.message) + '</div>';
         });
       }
 
@@ -269,10 +381,13 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         var titles = {
           pulse: 'Pulse Overview',
           sessions: 'Sessions & Handoff',
-          search: 'Sub-Millisecond Search',
+          search: 'Sub-Millisecond FTS5 Search',
           analytics: 'Token & Cost Analytics',
           projects: 'Projects & Codebases',
-          vault: 'Vault & Sync'
+          facts: 'Facts, Decisions & Fixes',
+          gallery: 'Artifact & Image Gallery',
+          vault: 'Vault, Integrity & Web Import',
+          settings: 'Local Settings'
         };
         document.getElementById('view-title').textContent = titles[v] || 'Memmix';
         document.querySelectorAll('#nav .nav-btn').forEach(function (b) {
@@ -304,11 +419,32 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         btn.textContent = 'Syncing...';
         api('/api/sync', { method: 'POST' })
           .then(function (r) {
-            toast(r.message || ('Synced ' + (r.synced || 0) + ' sessions'));
+            toast(r.message || 'Sync finished');
             return loadAll();
           })
           .catch(function (e) { toast('Sync note: ' + e.message); })
           .finally(function () { btn.disabled = false; btn.textContent = 'Sync Now'; });
+      }
+
+      function verifyVaultNow() {
+        toast('Verifying SHA-256 vault blobs and append-only ledger...');
+        api('/api/vault/verify', { method: 'POST' })
+          .then(function (r) {
+            toast(r.ok ? 'Vault integrity OK (' + r.verifiedBlobs + ' blobs checked)' : 'Vault errors: ' + r.errors.length);
+            return loadAll();
+          })
+          .catch(function (e) { toast('Verify failed: ' + e.message); });
+      }
+
+      function openNewSessionModal() {
+        var html =
+          '<div style="display:flex; flex-direction:column; gap:10px;">' +
+            '<div><div class="label">Agent CLI</div><select id="ns-prov" class="btn" style="width:100%; margin-top:4px;"><option value="claude-code">Claude Code (claude -p)</option><option value="codex">OpenAI Codex (codex exec)</option></select></div>' +
+            '<div><div class="label">Workspace Directory</div><input id="ns-cwd" placeholder="Leave blank for current directory..." style="width:100%; background:var(--bg); border:1px solid var(--border-hi); padding:7px 10px; margin-top:4px; font-family:var(--mono); font-size:12px;" /></div>' +
+            '<div><div class="label">Initial Prompt</div><textarea id="ns-prompt" rows="4" placeholder="Describe the task to start a new AI coding session..." style="width:100%; background:var(--bg); border:1px solid var(--border-hi); padding:8px 10px; margin-top:4px; font-size:12.5px;"></textarea></div>' +
+            '<div class="row" style="justify-content:flex-end;"><button class="btn" onclick="window.__closeModal()">Cancel</button><button id="ns-go" class="btn btn-primary" onclick="window.__submitNewSession()">Launch Session</button></div>' +
+          '</div>';
+        showModal('Start New Local Session', html);
       }
 
       function runHandoff(sessionId, toProvider) {
@@ -379,10 +515,15 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
           var items = [
             { label: 'Go to Pulse Overview', action: function () { window.__closeModal(); setView('pulse'); } },
             { label: 'Go to Sessions & Handoff', action: function () { window.__closeModal(); setView('sessions'); } },
-            { label: 'Go to Full-Text Search', action: function () { window.__closeModal(); setView('search'); } },
+            { label: 'Go to Full-Text FTS5 Search', action: function () { window.__closeModal(); setView('search'); } },
             { label: 'Go to Token & Cost Analytics', action: function () { window.__closeModal(); setView('analytics'); } },
             { label: 'Go to Projects', action: function () { window.__closeModal(); setView('projects'); } },
-            { label: 'Go to Vault & Sync', action: function () { window.__closeModal(); setView('vault'); } },
+            { label: 'Go to Facts & Fixes', action: function () { window.__closeModal(); setView('facts'); } },
+            { label: 'Go to Artifact Gallery', action: function () { window.__closeModal(); setView('gallery'); } },
+            { label: 'Go to Vault, Integrity & Web Import', action: function () { window.__closeModal(); setView('vault'); } },
+            { label: 'Go to Local Settings', action: function () { window.__closeModal(); setView('settings'); } },
+            { label: 'Start New Local Session (+ New Session)', action: function () { window.__closeModal(); openNewSessionModal(); } },
+            { label: 'Verify Vault Integrity Now', action: function () { window.__closeModal(); verifyVaultNow(); } },
             { label: 'Run Incremental Sync Now', action: function () { window.__closeModal(); triggerSync(); } }
           ].concat((state.sessions || []).slice(0, 20).map(function (s) {
             return {
@@ -404,10 +545,18 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         var o = state.overview;
         if (!o) return 'Loading...';
         var st = o.stats;
-        var dailyCounts = (o.dailyActivity || []).map(function (d) { return d.messages; });
+        var d = st.deltas || {};
+        var dailyCounts = (o.dailyActivity || []).map(function (x) { return x.messages; });
         var hourlyCounts = (o.hourlyActivity || []).map(function (h) { return h.messages; });
-        var spendRows = state.spendTab === 'model' ? (o.spendByModel || []) : (o.spendByProvider || []);
+        var maxHour = Math.max.apply(null, hourlyCounts.concat([1]));
+        var spendRows =
+          state.spendTab === 'model' ? (o.spendByModel || []) :
+          state.spendTab === 'project' ? (o.spendByProject || []) :
+          (o.spendByProvider || []);
         var maxCost = Math.max.apply(null, spendRows.map(function (r) { return r.costUsd; }).concat([0.0001]));
+        var tools = (o.topTools || []).slice(0, 5);
+        var maxTool = Math.max.apply(null, tools.map(function (t) { return t.count; }).concat([1]));
+        var actProjects = (o.mostActiveProjects || []).slice(0, 5);
 
         return '' +
           '<div class="row" style="margin-bottom:14px;">' +
@@ -419,32 +568,38 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
             '</div>' +
           '</div>' +
 
-          '<div class="label" style="margin-bottom:8px;">Live &amp; Most Recent Sessions (' + (o.liveNow || []).length + ')</div>' +
+          '<div class="label" style="margin-bottom:8px;">Live &amp; Recent Sessions (' + (o.liveNow || []).length + ')</div>' +
           '<div class="grid cols-3" style="margin-bottom:16px;">' +
             (o.liveNow || []).map(function (s) {
+              var statusChip = s.status === 'waiting for you'
+                ? '<span class="mono" style="font-size:10px; color:#f59e0b;">waiting for you</span>'
+                : s.isLive
+                  ? '<span class="badge b-live"><span class="dot"></span> running</span>'
+                  : '<span class="mono" style="font-size:10px; color:var(--dim);">' + relTime(s.lastMessageAt) + '</span>';
               return '<div class="card card-click" onclick="window.__openSess(&#39;' + esc(s.id) + '&#39;)">' +
-                '<div class="row">' + provBadge(s.provider) + (s.isLive ? '<span class="badge b-live"><span class="dot"></span> active</span>' : '<span class="mono" style="font-size:10px; color:var(--dim);">' + relTime(s.lastMessageAt) + '</span>') + '</div>' +
-                '<div style="font-weight:600; margin-top:8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + esc(s.title) + '</div>' +
+                '<div class="row">' + provBadge(s.provider) + '<span class="mono" style="font-size:10px; color:var(--dim);">' + fmtDur(s.elapsedSec) + '</span></div>' +
+                '<div style="font-weight:600; margin-top:7px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + esc(s.title) + '</div>' +
+                '<div style="margin-top:4px;">' + statusChip + '</div>' +
                 '<div class="row mono" style="font-size:10.5px; color:var(--muted); margin-top:8px;"><span>' + esc(s.modelPrimary || 'default') + '</span><span>' + fmtTok(s.totalInputTokens + s.totalOutputTokens) + ' tok · ' + fmtCost(s.estimatedCostUsd) + '</span></div>' +
               '</div>';
             }).join('') +
           '</div>' +
 
           '<div class="grid cols-6" style="margin-bottom:16px;">' +
-            '<div class="card"><div class="label">Sessions</div><div class="metric-val">' + st.sessions + '</div>' + sparkSvg(dailyCounts, '#f59e0b') + '</div>' +
-            '<div class="card"><div class="label">User Prompts</div><div class="metric-val">' + st.userTurns + '</div>' + sparkSvg(hourlyCounts, '#fb923c') + '</div>' +
-            '<div class="card"><div class="label">Tokens</div><div class="metric-val">' + fmtTok(st.totalTokens) + '</div>' + sparkSvg(dailyCounts, '#38bdf8') + '</div>' +
-            '<div class="card"><div class="label">Est. Cost</div><div class="metric-val" style="color:#fcd34d;">' + fmtCost(st.estimatedCostUsd) + '</div>' + sparkSvg(dailyCounts, '#10b981') + '</div>' +
-            '<div class="card"><div class="label">Tool Calls</div><div class="metric-val">' + st.toolCalls + '</div>' + sparkSvg(hourlyCounts, '#38bdf8') + '</div>' +
-            '<div class="card"><div class="label">Tool Errors</div><div class="metric-val" style="color:' + (st.failedTools > 0 ? '#fda4af' : '#6ee7b7') + ';">' + st.failedTools + '</div>' + sparkSvg(hourlyCounts, '#f43f5e') + '</div>' +
+            '<div class="card"><div class="label">Sessions</div><div class="metric-val">' + st.sessions + deltaTag(d.sessions, false) + '</div>' + sparkSvg(dailyCounts, '#f59e0b') + '</div>' +
+            '<div class="card"><div class="label">User Prompts</div><div class="metric-val">' + st.userTurns + deltaTag(d.userTurns, false) + '</div>' + sparkSvg(hourlyCounts, '#fb923c') + '</div>' +
+            '<div class="card"><div class="label">Tokens</div><div class="metric-val">' + fmtTok(st.totalTokens) + deltaTag(d.totalTokens, false) + '</div>' + sparkSvg(dailyCounts, '#38bdf8') + '</div>' +
+            '<div class="card"><div class="label">Est. Cost</div><div class="metric-val" style="color:#f59e0b;">' + fmtCost(st.estimatedCostUsd) + deltaTag(d.estimatedCostUsd, false) + '</div>' + sparkSvg(dailyCounts, '#10b981') + '</div>' +
+            '<div class="card"><div class="label">Tool Calls</div><div class="metric-val">' + st.toolCalls + deltaTag(d.toolCalls, false) + '</div>' + sparkSvg(hourlyCounts, '#38bdf8') + '</div>' +
+            '<div class="card"><div class="label">Tool Errors</div><div class="metric-val" style="color:' + (st.failedTools > 0 ? '#f43f5e' : '#10b981') + ';">' + st.failedTools + deltaTag(d.failedTools, true) + '</div>' + sparkSvg(hourlyCounts, '#f43f5e') + '</div>' +
           '</div>' +
 
           '<div class="grid cols-3" style="margin-bottom:16px;">' +
-            '<div class="card" style="grid-column: span 1;">' +
+            '<div class="card">' +
               '<div class="row" style="margin-bottom:10px;"><strong style="font-size:13px;">Continue Where You Left Off</strong><button class="btn" onclick="window.__setView(&#39;sessions&#39;)">All →</button></div>' +
               '<div style="display:flex; flex-direction:column; gap:8px;">' +
                 (o.continueList || []).map(function (s) {
-                  return '<div class="card-click" style="border:1px solid #161d28; padding:8px 10px; background:#080a0d;" onclick="window.__openSess(&#39;' + esc(s.id) + '&#39;)">' +
+                  return '<div class="card-click" style="border:1px solid var(--border); padding:8px 10px; background:var(--card-sub);" onclick="window.__openSess(&#39;' + esc(s.id) + '&#39;)">' +
                     '<div class="row">' + provBadge(s.provider) + '<span class="mono" style="font-size:10px; color:var(--dim);">' + relTime(s.lastMessageAt) + '</span></div>' +
                     '<div style="font-weight:500; margin-top:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + esc(s.title) + '</div>' +
                     '<div class="mono" style="font-size:10px; color:var(--dim); margin-top:3px;">' + s.userPromptCount + ' prompts · ' + s.messageCount + ' events' + (s.compactionCount ? ' · compacted' : '') + '</div>' +
@@ -456,34 +611,75 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
             '<div class="card">' +
               '<div class="row" style="margin-bottom:10px;"><strong style="font-size:13px;">Est. Spend (' + fmtCost(st.estimatedCostUsd) + ')</strong>' +
                 '<div class="tabs">' +
-                  '<button class="tab-btn ' + (state.spendTab === 'model' ? 'active' : '') + '" onclick="window.__setSpendTab(&#39;model&#39;)">By Model</button>' +
-                  '<button class="tab-btn ' + (state.spendTab === 'provider' ? 'active' : '') + '" onclick="window.__setSpendTab(&#39;provider&#39;)">By Tool</button>' +
+                  '<button class="tab-btn ' + (state.spendTab === 'model' ? 'active' : '') + '" onclick="window.__setSpendTab(&#39;model&#39;)">Model</button>' +
+                  '<button class="tab-btn ' + (state.spendTab === 'project' ? 'active' : '') + '" onclick="window.__setSpendTab(&#39;project&#39;)">Project</button>' +
+                  '<button class="tab-btn ' + (state.spendTab === 'provider' ? 'active' : '') + '" onclick="window.__setSpendTab(&#39;provider&#39;)">Tool</button>' +
                 '</div>' +
               '</div>' +
               '<div style="display:flex; flex-direction:column; gap:10px;">' +
                 (spendRows.length ? spendRows.map(function (r) {
                   var pct = Math.max(4, Math.round((r.costUsd / maxCost) * 100));
-                  return '<div><div class="row mono" style="font-size:11px;"><span>' + esc(r.model || r.provider) + '</span><span>' + fmtTok(r.tokens) + ' · ' + fmtCost(r.costUsd) + '</span></div>' +
+                  var lbl = r.model || r.name || r.provider;
+                  return '<div><div class="row mono" style="font-size:11px;"><span>' + esc(lbl) + '</span><span>' + fmtTok(r.tokens) + ' · ' + fmtCost(r.costUsd) + '</span></div>' +
                     '<div class="bar-track"><div class="bar-fill" style="width:' + pct + '%;"></div></div></div>';
                 }).join('') : '<div style="color:var(--dim);">No token spend recorded in this window.</div>') +
               '</div>' +
             '</div>' +
 
             '<div class="card">' +
-              '<div class="row" style="margin-bottom:10px;"><strong style="font-size:13px;">Sources &amp; Attention</strong><button class="btn" onclick="window.__setView(&#39;vault&#39;)">Vault →</button></div>' +
+              '<div class="row" style="margin-bottom:10px;"><strong style="font-size:13px;">Needs Attention &amp; Sources</strong><button class="btn" onclick="window.__setView(&#39;vault&#39;)">Vault →</button></div>' +
               '<div style="display:flex; flex-direction:column; gap:8px;">' +
-                (o.sources || []).map(function (src) {
-                  return '<div class="row" style="border:1px solid #161d28; padding:7px 9px; background:#080a0d;">' +
-                    '<div>' + provBadge(src.provider) + '<div class="mono" style="font-size:10px; color:var(--dim); margin-top:2px;">' + esc(src.baseDir) + '</div></div>' +
-                    '<span class="mono" style="font-size:11px; color:' + (src.detected ? '#6ee7b7' : '#fda4af') + ';">' + (src.detected ? src.sessionCount + ' chats' : 'not found') + '</span>' +
-                  '</div>';
-                }).join('') +
                 (o.attention || []).slice(0, 3).map(function (a) {
-                  return '<div class="card-click" onclick="window.__setView(&#39;' + a.actionView + '&#39;)" style="border:1px solid rgba(245,158,11,0.35); background:rgba(245,158,11,0.06); padding:8px 10px;">' +
-                    '<div style="font-size:11.5px; font-weight:600; color:#fde68a;">' + esc(a.title) + '</div>' +
+                  return '<div class="card-click" onclick="window.__setView(&#39;' + a.actionView + '&#39;)" style="border:1px solid rgba(245,158,11,0.4); background:rgba(245,158,11,0.08); padding:8px 10px;">' +
+                    '<div style="font-size:11.5px; font-weight:600; color:#f59e0b;">' + esc(a.title) + '</div>' +
                     '<div style="font-size:11px; color:var(--muted); margin-top:2px;">' + esc(a.detail) + '</div>' +
                   '</div>';
                 }).join('') +
+                (o.sources || []).filter(function (src) { return src.detected; }).slice(0, 4).map(function (src) {
+                  return '<div class="row" style="border:1px solid var(--border); padding:6px 9px; background:var(--card-sub);">' +
+                    provBadge(src.provider) +
+                    '<span class="mono" style="font-size:11px; color:#10b981;">' + src.sessionCount + ' chats</span>' +
+                  '</div>';
+                }).join('') +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="grid cols-3">' +
+            '<div class="card">' +
+              '<div class="row" style="margin-bottom:10px;"><strong style="font-size:13px;">Tools (Fail Share in Red)</strong><button class="btn" onclick="window.__setView(&#39;analytics&#39;)">All →</button></div>' +
+              '<div style="display:flex; flex-direction:column; gap:9px;">' +
+                (tools.length ? tools.map(function (t) {
+                  var totalW = Math.max(6, Math.round((t.count / maxTool) * 100));
+                  var failShare = t.count > 0 ? Math.round((t.failures / t.count) * 100) : 0;
+                  var failW = Math.round((t.failures / maxTool) * 100);
+                  var okW = Math.max(0, totalW - failW);
+                  return '<div><div class="row mono" style="font-size:11px;"><span>' + esc(t.name) + (failShare ? ' <span style="color:#f43f5e;">' + failShare + '% fail</span>' : '') + '</span><span>' + t.count + ' calls</span></div>' +
+                    '<div class="bar-track"><div class="bar-fill" style="width:' + okW + '%; background:#38bdf8;"></div>' + (failW ? '<div class="bar-fail" style="width:' + failW + '%;"></div>' : '') + '</div></div>';
+                }).join('') : '<div style="color:var(--dim);">No tool calls in window.</div>') +
+              '</div>' +
+            '</div>' +
+
+            '<div class="card">' +
+              '<div class="row" style="margin-bottom:10px;"><strong style="font-size:13px;">Today by Hour</strong><span class="mono" style="font-size:10.5px; color:var(--dim);">24h activity</span></div>' +
+              '<div style="display:flex; align-items:flex-end; gap:3px; height:96px; padding-top:8px; border-bottom:1px solid var(--border);">' +
+                hourlyCounts.map(function (cnt, hr) {
+                  var h = cnt > 0 ? Math.max(8, Math.round((cnt / maxHour) * 82)) : 3;
+                  return '<div style="flex:1; height:' + h + 'px; background:' + (cnt > 0 ? 'rgba(56,189,248,0.85)' : 'var(--border)') + ';" title="' + hr + ':00 — ' + cnt + ' events"></div>';
+                }).join('') +
+              '</div>' +
+              '<div class="row mono" style="font-size:9.5px; color:var(--dim); margin-top:4px;"><span>00h</span><span>06h</span><span>12h</span><span>18h</span><span>23h</span></div>' +
+            '</div>' +
+
+            '<div class="card">' +
+              '<div class="row" style="margin-bottom:10px;"><strong style="font-size:13px;">Most Active Projects</strong><button class="btn" onclick="window.__setView(&#39;projects&#39;)">All →</button></div>' +
+              '<div style="display:flex; flex-direction:column; gap:7px;">' +
+                (actProjects.length ? actProjects.map(function (p) {
+                  return '<div class="row mono" style="font-size:11px; border:1px solid var(--border); padding:6px 8px; background:var(--card-sub);">' +
+                    '<span style="font-weight:600;">' + esc(p.name) + '</span>' +
+                    '<span style="color:var(--muted);">' + p.sessions + ' chats · ' + fmtCost(p.costUsd) + ' · ' + p.messages + '</span>' +
+                  '</div>';
+                }).join('') : '<div style="color:var(--dim);">No projects recorded yet.</div>') +
               '</div>' +
             '</div>' +
           '</div>';
@@ -498,7 +694,7 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         });
 
         var d = state.detail;
-        var detailHtml = '<div class="sess-detail"><div class="card">Select a session from the left to inspect or hand off.</div></div>';
+        var detailHtml = '<div class="sess-detail"><div class="card">Select a session from the left to inspect, view diffs, or hand off.</div></div>';
         if (d && d.session) {
           var s = d.session;
           var sum = d.summary || {};
@@ -524,7 +720,7 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
                   '<div class="mono" style="font-size:11px; color:var(--dim);">' + esc(s.projectPath || s.sourceFile) + '</div>' +
                 '</div>' +
                 '<div class="row">' +
-                  '<button class="btn" onclick="window.__toggleClean()">' + (state.cleanMode ? 'Clean View (No Tools)' : 'Raw View (All Tools)') + '</button>' +
+                  '<button class="btn" onclick="window.__toggleClean()">' + (state.cleanMode ? 'Clean View' : 'Raw + Diffs View') + '</button>' +
                   '<button class="btn" onclick="window.__copyHandoff()">Copy Handoff .md</button>' +
                   '<select id="handoff-target" class="btn" onchange="if(this.value){ window.__runHandoff(this.value); this.value=&#39;&#39;; }">' +
                     '<option value="">Handoff to...</option>' +
@@ -544,17 +740,17 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
             '</div>' +
 
             (latestCompaction
-              ? '<div class="card" style="border-color:rgba(245,158,11,0.4); background:rgba(245,158,11,0.05);">' +
-                  '<details><summary style="color:#fcd34d;">Latest Compaction Summary captured (' + relTime(latestCompaction.createdAt) + ') — click to expand</summary>' +
-                  '<div class="msg-body" style="margin-top:10px; color:#e2e8f0;">' + esc(latestCompaction.content.replace(/^\\[Compaction Summary\\]\\s*/i, '')) + '</div></details></div>'
+              ? '<div class="card" style="border-color:rgba(245,158,11,0.4); background:rgba(245,158,11,0.06);">' +
+                  '<details><summary style="color:#f59e0b;">Latest Compaction Summary captured (' + relTime(latestCompaction.createdAt) + ') — click to expand</summary>' +
+                  '<div class="msg-body" style="margin-top:10px;">' + esc(latestCompaction.content.replace(/^\\[Compaction Summary\\]\\s*/i, '')) + '</div></details></div>'
               : '') +
 
             (userPrompts.length
-              ? '<div class="card"><details><summary>All User Prompts (' + userPrompts.length + ') — click to scan all prompts in this chat</summary>' +
+              ? '<div class="card"><details><summary>All User Prompts (' + userPrompts.length + ') — click to jump</summary>' +
                   '<ol style="margin:10px 0 0; padding-left:18px; display:flex; flex-direction:column; gap:6px; font-size:12px; color:var(--muted);">' +
                     userPrompts.map(function (u) {
                       var t = (u.content || '').trim().replace(/\\s+/g, ' ');
-                      return '<li><a href="#msg-' + esc(u.id) + '" style="color:#fde68a;">' + esc(t.slice(0, 220)) + (t.length > 220 ? '...' : '') + '</a></li>';
+                      return '<li><a href="#msg-' + esc(u.id) + '" style="color:#f59e0b;">' + esc(t.slice(0, 220)) + (t.length > 220 ? '...' : '') + '</a></li>';
                     }).join('') +
                   '</ol></details></div>'
               : '') +
@@ -568,7 +764,9 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
                 (m.content ? '<div class="msg-body">' + esc(m.content) + '</div>' : '') +
                 (!state.cleanMode && m.toolCalls && m.toolCalls.length
                   ? m.toolCalls.map(function (tc) {
-                      return '<details style="margin-top:8px;"><summary>Tool: ' + esc(tc.name) + '</summary>' +
+                      var isEdit = /edit|write|patch|replace/i.test(tc.name || '');
+                      return '<details style="margin-top:8px;" ' + (isEdit ? 'open' : '') + '><summary>Tool: ' + esc(tc.name) + (isEdit ? ' (Diff)' : '') + '</summary>' +
+                        (isEdit ? renderDiffBlock(tc) : '') +
                         (tc.output ? '<div class="code-box" style="margin-top:6px;">' + esc(tc.output.slice(0, 2500)) + '</div>' : '') +
                         '</details>';
                     }).join('')
@@ -578,13 +776,18 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
           '</div>';
         }
 
+        var provButtons = [
+          ['all', 'All'], ['antigravity', 'AGY'], ['claude-code', 'Claude'], ['codex', 'Codex'],
+          ['cursor', 'Cursor'], ['gemini-cli', 'Gemini'], ['copilot-cli', 'Copilot'], ['chatgpt', 'ChatGPT'], ['claude-web', 'Claude.ai']
+        ];
+
         return '<div class="split-sessions">' +
           '<aside class="sess-list">' +
             '<div style="padding:10px; border-bottom:1px solid var(--border); display:flex; flex-direction:column; gap:8px;">' +
               '<input id="sess-filter-q" value="' + esc(state.sessionSearch) + '" placeholder="Filter sessions..." style="width:100%; background:var(--bg); border:1px solid var(--border); padding:6px 9px; font-family:var(--mono); font-size:11.5px; outline:none;" />' +
               '<div class="tabs" style="width:100%;">' +
-                [['all', 'All'], ['antigravity', 'AGY'], ['claude-code', 'Claude'], ['codex', 'Codex']].map(function (p) {
-                  return '<button class="tab-btn ' + (state.providerFilter === p[0] ? 'active' : '') + '" style="flex:1;" onclick="window.__setProv(&#39;' + p[0] + '&#39;)">' + p[1] + '</button>';
+                provButtons.map(function (p) {
+                  return '<button class="tab-btn ' + (state.providerFilter === p[0] ? 'active' : '') + '" onclick="window.__setProv(&#39;' + p[0] + '&#39;)">' + p[1] + '</button>';
                 }).join('') +
               '</div>' +
             '</div>' +
@@ -593,7 +796,7 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
                 var act = state.selectedSessionId === s.id ? 'active' : '';
                 return '<button class="sess-item ' + act + '" onclick="window.__openSess(&#39;' + esc(s.id) + '&#39;)">' +
                   '<div class="row">' + provBadge(s.provider) + '<span class="mono" style="font-size:10px; color:var(--dim);">' + relTime(s.lastMessageAt) + '</span></div>' +
-                  '<div style="font-weight:600; margin-top:5px; line-height:1.35; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;">' + esc(s.title) + '</div>' +
+                  '<div style="font-weight:600; margin-top:5px; line-height:1.35;">' + esc(s.title) + '</div>' +
                   '<div class="mono" style="font-size:10px; color:var(--dim); margin-top:4px;">' + s.userPromptCount + ' prompts · ' + fmtTok(s.totalInputTokens + s.totalOutputTokens) + ' tok</div>' +
                 '</button>';
               }).join('') +
@@ -608,16 +811,16 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         return '<div style="max-width:920px; margin:0 auto; display:flex; flex-direction:column; gap:14px;">' +
           '<div class="card">' +
             '<div class="row">' +
-              '<input id="ft-input" value="' + esc(sr ? sr.query : '') + '" placeholder="Search across all local Antigravity, Claude Code &amp; Codex messages..." style="flex:1; background:var(--bg); border:1px solid var(--border-hi); padding:9px 12px; font-family:var(--mono); font-size:12.5px; outline:none;" />' +
+              '<input id="ft-input" value="' + esc(sr ? sr.query : '') + '" placeholder="Search across all local AI sessions & web imports..." style="flex:1; background:var(--bg); border:1px solid var(--border-hi); padding:9px 12px; font-family:var(--mono); font-size:12.5px; outline:none;" />' +
               '<button class="btn btn-primary" onclick="window.__runFullSearch()">Search Archive</button>' +
             '</div>' +
-            (sr ? '<div class="mono" style="font-size:11px; color:var(--muted); margin-top:8px;">Searched ' + sr.totalMessagesSearched.toLocaleString() + ' messages across ' + sr.totalSessionsSearched + ' sessions in <strong style="color:#6ee7b7;">' + sr.elapsedMs + ' ms</strong> · ' + sr.matches.length + ' matches shown</div>' : '<div class="mono" style="font-size:11px; color:var(--dim); margin-top:8px;">In-memory full-text index across every message, error trace, and file path.</div>') +
+            (sr ? '<div class="mono" style="font-size:11px; color:var(--muted); margin-top:8px;">Engine: <strong>' + esc(sr.engine || 'fts5') + '</strong> · Searched ' + sr.totalMessagesSearched.toLocaleString() + ' messages across ' + sr.totalSessionsSearched + ' sessions in <strong style="color:#10b981;">' + sr.elapsedMs + ' ms</strong> · ' + sr.matches.length + ' matches shown</div>' : '<div class="mono" style="font-size:11px; color:var(--dim); margin-top:8px;">Persistent SQLite FTS5 index across every local tool conversation, error trace, and imported chat.</div>') +
           '</div>' +
           (sr && sr.matches ? sr.matches.map(function (m) {
             return '<div class="card card-click" onclick="window.__openSess(&#39;' + esc(m.sessionId) + '&#39;)">' +
               '<div class="row">' + provBadge(m.provider) + '<span class="pill">' + esc(m.role.toUpperCase()) + '</span><span class="mono" style="font-size:10px; color:var(--dim);">' + relTime(m.createdAt) + '</span></div>' +
               '<div style="font-weight:600; margin-top:6px;">' + esc(m.title) + '</div>' +
-              '<div class="code-box" style="margin-top:8px; font-size:11.5px; color:#cbd5e1;">' + esc(m.snippet) + '</div>' +
+              '<div class="code-box" style="margin-top:8px; font-size:11.5px;">' + esc(m.snippet) + '</div>' +
             '</div>';
           }).join('') : '') +
         '</div>';
@@ -636,7 +839,7 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
           '<div class="grid cols-3">' +
             '<div class="card"><div class="label">Input Tokens</div><div class="metric-val">' + fmtTok(st.inputTokens) + '</div></div>' +
             '<div class="card"><div class="label">Output Tokens</div><div class="metric-val">' + fmtTok(st.outputTokens) + '</div></div>' +
-            '<div class="card"><div class="label">Cache Read Tokens</div><div class="metric-val" style="color:#6ee7b7;">' + fmtTok(st.cacheReadTokens) + '</div></div>' +
+            '<div class="card"><div class="label">Cache Read Tokens</div><div class="metric-val" style="color:#10b981;">' + fmtTok(st.cacheReadTokens) + '</div></div>' +
           '</div>' +
 
           '<div class="grid cols-2">' +
@@ -654,9 +857,11 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
             '<div class="card"><strong style="font-size:13px;">Top Tools &amp; Failure Share</strong>' +
               '<div style="margin-top:12px; display:flex; flex-direction:column; gap:9px;">' +
                 (tools.length ? tools.map(function (t) {
-                  var pct = Math.max(5, Math.round((t.count / maxTool) * 100));
-                  return '<div><div class="row mono" style="font-size:11px;"><span>' + esc(t.name) + '</span><span>' + t.count + ' calls' + (t.failures ? ' · <span style="color:#fda4af;">' + t.failures + ' fail</span>' : '') + '</span></div>' +
-                    '<div class="bar-track"><div class="bar-fill" style="width:' + pct + '%; background:#38bdf8;"></div></div></div>';
+                  var totalW = Math.max(6, Math.round((t.count / maxTool) * 100));
+                  var failW = Math.round((t.failures / maxTool) * 100);
+                  var okW = Math.max(0, totalW - failW);
+                  return '<div><div class="row mono" style="font-size:11px;"><span>' + esc(t.name) + '</span><span>' + t.count + ' calls' + (t.failures ? ' · <span style="color:#f43f5e;">' + t.failures + ' fail</span>' : '') + '</span></div>' +
+                    '<div class="bar-track"><div class="bar-fill" style="width:' + okW + '%; background:#38bdf8;"></div>' + (failW ? '<div class="bar-fail" style="width:' + failW + '%;"></div>' : '') + '</div></div>';
                 }).join('') : '<div style="color:var(--dim);">No tool calls in selected window.</div>') +
               '</div>' +
             '</div>' +
@@ -677,28 +882,114 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         '</div>';
       }
 
+      function renderFacts() {
+        var list = (state.facts || []).filter(function (f) {
+          return state.factFilter === 'all' || f.kind === state.factFilter;
+        });
+        return '<div style="max-width:960px; display:flex; flex-direction:column; gap:12px;">' +
+          '<div class="row">' +
+            '<div style="color:var(--muted);">Extracted bug fixes, compaction takeaways, and working CLI commands across your archive.</div>' +
+            '<div class="tabs">' +
+              [['all', 'All'], ['fix', 'Fixes & Decisions'], ['compaction', 'Compactions'], ['command', 'Commands']].map(function (t) {
+                return '<button class="tab-btn ' + (state.factFilter === t[0] ? 'active' : '') + '" onclick="window.__setFactFilter(&#39;' + t[0] + '&#39;)">' + t[1] + '</button>';
+              }).join('') +
+            '</div>' +
+          '</div>' +
+          '<div class="grid cols-2">' +
+            (list.length ? list.map(function (f) {
+              return '<div class="card card-click" onclick="window.__openSess(&#39;' + esc(f.sessionId) + '&#39;)">' +
+                '<div class="row">' + provBadge(f.provider) + '<span class="pill">' + esc(f.kind.toUpperCase()) + '</span><span class="mono" style="font-size:10px; color:var(--dim);">' + relTime(f.createdAt) + '</span></div>' +
+                '<div class="' + (f.kind === 'command' ? 'code-box' : 'msg-body') + '" style="margin-top:8px; font-size:12.5px;">' + esc(f.text) + '</div>' +
+                '<div class="mono" style="font-size:10px; color:var(--dim); margin-top:8px;">From: ' + esc(f.sessionTitle) + '</div>' +
+              '</div>';
+            }).join('') : '<div class="card">No extracted facts matched this filter yet.</div>') +
+          '</div>' +
+        '</div>';
+      }
+
+      function renderGallery() {
+        var items = state.gallery || [];
+        if (!items.length) {
+          return '<div class="card">No image screenshots or Markdown artifacts found across local sessions yet.</div>';
+        }
+        return '<div class="grid cols-3">' +
+          items.map(function (it) {
+            var body = it.kind === 'image' && it.filePath
+              ? '<img src="/api/artifact?path=' + encodeURIComponent(it.filePath) + '" alt="' + esc(it.filename) + '" style="width:100%; height:170px; object-fit:cover; border:1px solid var(--border); margin-top:8px;" />'
+              : '<div class="code-box" style="margin-top:8px; max-height:170px; overflow:hidden; font-size:11px;">' + esc(it.previewText || it.filename) + '</div>';
+            return '<div class="card card-click" onclick="window.__openSess(&#39;' + esc(it.sessionId) + '&#39;)">' +
+              '<div class="row">' + provBadge(it.provider) + '<span class="pill">' + esc(it.filename) + '</span></div>' +
+              body +
+              '<div class="mono" style="font-size:10.5px; color:var(--muted); margin-top:8px;">' + esc(it.sessionTitle) + '</div>' +
+            '</div>';
+          }).join('') +
+        '</div>';
+      }
+
       function renderVault() {
         var o = state.overview;
         if (!o) return 'Loading...';
         var v = o.vault;
-        return '<div style="max-width:860px; display:flex; flex-direction:column; gap:14px;">' +
+        return '<div style="max-width:900px; display:flex; flex-direction:column; gap:14px;">' +
           '<div class="card">' +
-            '<div class="row"><div><strong style="font-size:14px;">Memmix Sync &amp; Redaction Vault</strong><div class="mono" style="font-size:11px; color:var(--dim); margin-top:3px;">Secrets scrubbed before any sync leaves this machine</div></div>' +
-              '<button class="btn btn-primary" onclick="window.__triggerSync()">Run Incremental Sync</button>' +
+            '<div class="row"><div><strong style="font-size:14px;">Append-Only Checksummed Vault &amp; Sync</strong><div class="mono" style="font-size:11px; color:var(--dim); margin-top:3px;">Immutable SHA-256 blobs + chained ledger + secret redaction</div></div>' +
+              '<div class="row">' +
+                '<button class="btn" onclick="window.__verifyVault()">Verify Integrity</button>' +
+                '<button class="btn btn-primary" onclick="window.__triggerSync()">Run Incremental Sync</button>' +
+              '</div>' +
             '</div>' +
             '<div class="grid cols-3" style="margin-top:14px;">' +
               '<div><div class="label">Storage Target</div><div class="mono" style="margin-top:4px;">' + esc(v.storage) + '</div></div>' +
+              '<div><div class="label">Vault Blobs / Ledger</div><div class="mono" style="margin-top:4px;">' + (v.blobCount || 0) + ' blobs · ' + (v.ledgerCount || 0) + ' entries</div></div>' +
+              '<div><div class="label">Integrity Status</div><div class="mono" style="margin-top:4px; color:' + (v.lastVerifyOk === false ? '#f43f5e' : '#10b981') + ';">' + (v.lastVerifyOk === true ? 'Verified OK' : v.lastVerifyOk === false ? 'Mismatch Detected' : 'Unverified') + (v.lastVerifiedAt ? ' (' + relTime(v.lastVerifiedAt) + ')' : '') + '</div></div>' +
+              '<div><div class="label">Search Engine</div><div class="mono" style="margin-top:4px;">' + esc(v.ftsEngine || 'sqlite-fts5') + '</div></div>' +
               '<div><div class="label">Credential Backend</div><div class="mono" style="margin-top:4px;">' + esc(v.credentialBackend) + '</div></div>' +
-              '<div><div class="label">Secret Redaction</div><div class="mono" style="margin-top:4px; color:#6ee7b7;">' + (v.redactSecrets ? 'Enabled' : 'Disabled') + '</div></div>' +
-              '<div><div class="label">Tracked Files</div><div class="mono" style="margin-top:4px;">' + v.trackedFiles + '</div></div>' +
-              '<div><div class="label">Last Sync</div><div class="mono" style="margin-top:4px;">' + (v.lastSyncAt ? relTime(v.lastSyncAt) : 'Never') + '</div></div>' +
-              '<div><div class="label">Compactions Preserved</div><div class="mono" style="margin-top:4px;">' + o.stats.compactions + '</div></div>' +
+              '<div><div class="label">Secret Redaction</div><div class="mono" style="margin-top:4px; color:#10b981;">' + (v.redactSecrets ? 'Enabled' : 'Disabled') + '</div></div>' +
             '</div>' +
           '</div>' +
 
           '<div class="card">' +
-            '<div class="label">Config &amp; State Files</div>' +
-            '<div class="code-box" style="margin-top:8px;">Config: ' + esc(v.configPath) + '\\nState:  ' + esc(v.statePath) + '\\n\\n' + esc(JSON.stringify(v.config || { notice: 'Run memmix init in your terminal to configure remote GitHub/MongoDB/Postgres sync.' }, null, 2)) + '</div>' +
+            '<strong style="font-size:13px;">Import ChatGPT or Claude.ai Web History</strong>' +
+            '<div style="font-size:11.5px; color:var(--muted); margin-top:4px;">Upload your exported <code>conversations.json</code> or official <code>.zip</code> archive to index and search alongside your CLI chats.</div>' +
+            '<div class="row" style="margin-top:10px;">' +
+              '<select id="imp-src" class="btn"><option value="chatgpt">ChatGPT Export</option><option value="claude-web">Claude.ai Export</option></select>' +
+              '<input id="imp-file" type="file" accept=".json,.zip" class="btn" />' +
+              '<button id="imp-go" class="btn btn-primary" onclick="window.__runWebImport()">Import Into Vault</button>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="card">' +
+            '<div class="label">Vault, Config &amp; State Files</div>' +
+            '<div class="code-box" style="margin-top:8px;">Vault:  ' + esc(v.vaultDir || '~/.memmix/vault') + '\\nConfig: ' + esc(v.configPath) + '\\nState:  ' + esc(v.statePath) + '\\n\\n' + esc(JSON.stringify(v.config || { notice: 'Run memmix init in your terminal to configure remote GitHub/MongoDB/Postgres sync.' }, null, 2)) + '</div>' +
+          '</div>' +
+        '</div>';
+      }
+
+      function renderSettings() {
+        var cfg = state.config;
+        if (!cfg) return 'Loading settings...';
+        var provKeys = ['antigravity', 'claude-code', 'codex', 'cursor', 'gemini-cli', 'copilot-cli', 'chatgpt', 'claude-web'];
+        return '<div style="max-width:860px; display:flex; flex-direction:column; gap:14px;">' +
+          '<div class="card">' +
+            '<div class="row"><strong style="font-size:14px;">Memmix Local Configuration</strong><button class="btn btn-primary" onclick="window.__saveSettings()">Save Settings</button></div>' +
+            '<div class="grid cols-2" style="margin-top:12px;">' +
+              '<div><div class="label">Device ID</div><input id="cfg-device" value="' + esc(cfg.deviceId || '') + '" style="width:100%; margin-top:4px; background:var(--bg); border:1px solid var(--border-hi); padding:7px 10px; font-family:var(--mono); font-size:12px;" /></div>' +
+              '<div><div class="label">Secret Redaction</div><label class="row" style="justify-content:flex-start; margin-top:8px;"><input id="cfg-redact" type="checkbox" ' + (cfg.redactSecrets !== false ? 'checked' : '') + ' /> <span>Redact API keys &amp; DB passwords before sync</span></label></div>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="card">' +
+            '<div class="label" style="margin-bottom:10px;">AI Coding Tools &amp; Custom Paths</div>' +
+            '<div style="display:flex; flex-direction:column; gap:8px;">' +
+              provKeys.map(function (pid) {
+                var pc = (cfg.providers && cfg.providers[pid]) || { enabled: true, accountLabel: 'default', customPath: '' };
+                return '<div class="row" style="border:1px solid var(--border); padding:8px 10px; background:var(--card-sub);">' +
+                  '<label class="row" style="justify-content:flex-start; min-width:160px;"><input type="checkbox" id="cfg-en-' + pid + '" ' + (pc.enabled !== false ? 'checked' : '') + ' /> ' + provBadge(pid) + '</label>' +
+                  '<input id="cfg-acc-' + pid + '" value="' + esc(pc.accountLabel || 'default') + '" placeholder="Account label" style="width:140px; background:var(--bg); border:1px solid var(--border); padding:5px 8px; font-family:var(--mono); font-size:11px;" />' +
+                  '<input id="cfg-path-' + pid + '" value="' + esc(pc.customPath || '') + '" placeholder="Optional custom directory override" style="flex:1; min-width:200px; background:var(--bg); border:1px solid var(--border); padding:5px 8px; font-family:var(--mono); font-size:11px;" />' +
+                '</div>';
+              }).join('') +
+            '</div>' +
           '</div>' +
         '</div>';
       }
@@ -718,15 +1009,20 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         }
         else if (state.view === 'analytics') c.innerHTML = renderAnalytics();
         else if (state.view === 'projects') c.innerHTML = renderProjects();
+        else if (state.view === 'facts') c.innerHTML = renderFacts();
+        else if (state.view === 'gallery') c.innerHTML = renderGallery();
         else if (state.view === 'vault') c.innerHTML = renderVault();
+        else if (state.view === 'settings') c.innerHTML = renderSettings();
       }
 
       window.__setView = setView;
       window.__setRange = function (r) { state.range = r; loadAll(); };
       window.__setSpendTab = function (t) { state.spendTab = t; render(); };
       window.__setProv = function (p) { state.providerFilter = p; render(); };
+      window.__setFactFilter = function (f) { state.factFilter = f; render(); };
       window.__openSess = openSession;
       window.__triggerSync = triggerSync;
+      window.__verifyVault = verifyVaultNow;
       window.__toggleClean = function () { state.cleanMode = !state.cleanMode; render(); };
       window.__copyHandoff = function () {
         if (state.detail && state.detail.handoffMarkdown) copyText(state.detail.handoffMarkdown, 'Copied clean handoff Markdown!');
@@ -736,6 +1032,82 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
       };
       window.__sendPrompt = function () {
         if (state.detail && state.detail.session) sendClaudePrompt(state.detail.session.id, state.detail.session.projectPath);
+      };
+      window.__submitNewSession = function () {
+        var prov = document.getElementById('ns-prov').value;
+        var cwd = document.getElementById('ns-cwd').value.trim();
+        var prompt = document.getElementById('ns-prompt').value.trim();
+        if (!prompt) return;
+        var btn = document.getElementById('ns-go');
+        btn.disabled = true; btn.textContent = 'Running...';
+        api('/api/sessions/new', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ provider: prov, cwd: cwd || undefined, prompt: prompt })
+        }).then(function (r) {
+          toast('Session created');
+          window.__closeModal();
+          loadAll();
+          showModal('Session Reply', '<div class="code-box">' + esc(r.output || 'Session started.') + '</div>');
+        }).catch(function (e) {
+          toast('Failed: ' + e.message);
+          btn.disabled = false; btn.textContent = 'Launch Session';
+        });
+      };
+      window.__runWebImport = function () {
+        var src = document.getElementById('imp-src').value;
+        var fileInp = document.getElementById('imp-file');
+        if (!fileInp.files || !fileInp.files[0]) {
+          toast('Choose a .json or .zip export file first');
+          return;
+        }
+        var f = fileInp.files[0];
+        var reader = new FileReader();
+        reader.onload = function () {
+          var isZip = f.name.toLowerCase().endsWith('.zip');
+          var payload = { source: src };
+          if (isZip) {
+            var bytes = new Uint8Array(reader.result);
+            var bin = '';
+            for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+            payload.base64Zip = btoa(bin);
+          } else {
+            payload.rawJson = reader.result;
+          }
+          api('/api/import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          }).then(function (r) {
+            toast('Imported ' + r.importedCount + ' conversations!');
+            loadAll();
+          }).catch(function (e) { toast('Import failed: ' + e.message); });
+        };
+        if (f.name.toLowerCase().endsWith('.zip')) reader.readAsArrayBuffer(f);
+        else reader.readAsText(f);
+      };
+      window.__saveSettings = function () {
+        var provKeys = ['antigravity', 'claude-code', 'codex', 'cursor', 'gemini-cli', 'copilot-cli', 'chatgpt', 'claude-web'];
+        var providers = {};
+        provKeys.forEach(function (pid) {
+          providers[pid] = {
+            enabled: document.getElementById('cfg-en-' + pid).checked,
+            accountLabel: document.getElementById('cfg-acc-' + pid).value.trim() || 'default',
+            customPath: document.getElementById('cfg-path-' + pid).value.trim() || undefined
+          };
+        });
+        api('/api/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            deviceId: document.getElementById('cfg-device').value.trim(),
+            redactSecrets: document.getElementById('cfg-redact').checked,
+            providers: providers
+          })
+        }).then(function () {
+          toast('Settings saved & index refreshed!');
+          loadAll();
+        }).catch(function (e) { toast('Save failed: ' + e.message); });
       };
       window.__runFullSearch = function () {
         var inp = document.getElementById('ft-input') || document.getElementById('global-search');
@@ -751,6 +1123,12 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
       });
       document.getElementById('btn-sync-top').addEventListener('click', triggerSync);
       document.getElementById('btn-palette').addEventListener('click', openCommandPalette);
+      document.getElementById('btn-new-sess').addEventListener('click', openNewSessionModal);
+      document.getElementById('btn-theme').addEventListener('click', function () {
+        var isLight = document.documentElement.classList.toggle('theme-light');
+        if (window.localStorage) window.localStorage.setItem('memmix_theme', isLight ? 'light' : 'dark');
+        toast(isLight ? 'Light theme active' : 'Dark theme active');
+      });
       document.getElementById('global-search').addEventListener('keydown', function (e) {
         if (e.key === 'Enter') {
           var q = e.target.value.trim();
@@ -766,6 +1144,23 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
           openCommandPalette();
         }
       });
+
+      if (window.EventSource) {
+        try {
+          var es = new EventSource('/api/events');
+          es.addEventListener('update', function () { loadAll(); });
+          es.onerror = function () {
+            var b = document.getElementById('sse-badge');
+            if (b) b.innerHTML = '<span class="dot" style="background:#f59e0b;"></span> Reconnecting';
+          };
+          es.addEventListener('connected', function () {
+            var b = document.getElementById('sse-badge');
+            if (b) b.innerHTML = '<span class="dot"></span> Live SSE';
+          });
+        } catch (e) {
+          // SSE optional
+        }
+      }
 
       loadAll();
     })();

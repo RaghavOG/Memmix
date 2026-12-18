@@ -42,6 +42,31 @@ const PROVIDER_META: Record<ProviderId, { label: string; badge: string; bar: str
     badge: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
     bar: 'bg-emerald-400',
   },
+  cursor: {
+    label: 'Cursor',
+    badge: 'border-sky-500/40 bg-sky-500/10 text-sky-300',
+    bar: 'bg-sky-400',
+  },
+  'gemini-cli': {
+    label: 'Gemini CLI',
+    badge: 'border-indigo-500/40 bg-indigo-500/10 text-indigo-300',
+    bar: 'bg-indigo-400',
+  },
+  'copilot-cli': {
+    label: 'Copilot CLI',
+    badge: 'border-violet-500/40 bg-violet-500/10 text-violet-300',
+    bar: 'bg-violet-400',
+  },
+  chatgpt: {
+    label: 'ChatGPT',
+    badge: 'border-teal-500/40 bg-teal-500/10 text-teal-300',
+    bar: 'bg-teal-400',
+  },
+  'claude-web': {
+    label: 'Claude.ai',
+    badge: 'border-rose-500/40 bg-rose-500/10 text-rose-300',
+    bar: 'bg-rose-400',
+  },
 };
 
 export function MemmixDashboard({
@@ -327,7 +352,7 @@ export function MemmixDashboard({
           {/* Filters */}
           <div className="space-y-2.5 border-b border-[#1f2733] p-3">
             <div className="flex flex-wrap gap-1.5">
-              {(['all', 'antigravity', 'claude-code', 'codex'] as const).map((pid) => {
+              {(['all', 'antigravity', 'claude-code', 'codex', 'cursor', 'gemini-cli', 'copilot-cli', 'chatgpt', 'claude-web'] as const).map((pid) => {
                 const active = providerFilter === pid;
                 return (
                   <button

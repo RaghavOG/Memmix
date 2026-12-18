@@ -3,6 +3,7 @@ import os from 'node:os';
 import { promisify } from 'node:util';
 import * as p from '@clack/prompts';
 import {
+  ALL_PROVIDER_IDS,
   createDefaultConfig,
   detectAllProviders,
   detectCredentialBackend,
@@ -62,21 +63,25 @@ export async function runInit(opts: { storage?: string }): Promise<void> {
   }
 
   const config = existing ?? createDefaultConfig();
-  for (const id of ['antigravity', 'claude-code', 'codex'] as ProviderId[]) {
-    config.providers[id].enabled = selectedProviders.includes(id);
+  for (const id of ALL_PROVIDER_IDS) {
+    config.providers[id] = {
+      ...(config.providers[id] ?? { enabled: false, accountLabel: 'default' }),
+      enabled: selectedProviders.includes(id),
+    };
   }
 
   for (const id of selectedProviders) {
+    const cur = config.providers[id] ?? { enabled: true, accountLabel: 'default' };
     const label = await p.text({
       message: `Account label for ${pc.cyan(id)} (helps separate work vs personal IDs):`,
-      placeholder: config.providers[id].accountLabel || 'default',
-      defaultValue: config.providers[id].accountLabel || 'default',
+      placeholder: cur.accountLabel || 'default',
+      defaultValue: cur.accountLabel || 'default',
     });
     if (p.isCancel(label)) {
       p.cancel('Setup cancelled.');
       process.exit(0);
     }
-    config.providers[id].accountLabel = String(label).trim() || 'default';
+    config.providers[id] = { ...cur, enabled: true, accountLabel: String(label).trim() || 'default' };
   }
 
   let storageChoice = opts.storage as StorageDestinationType | undefined;

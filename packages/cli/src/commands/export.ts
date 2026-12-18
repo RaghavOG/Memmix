@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  ALL_PROVIDER_IDS,
   getProviderAdapter,
   loadConfig,
   renderSessionMarkdown,
@@ -18,7 +19,7 @@ export async function runExport(opts: { format?: string; out?: string; provider?
 
   const providerIds: ProviderId[] = opts.provider
     ? [opts.provider as ProviderId]
-    : ['antigravity', 'claude-code', 'codex'];
+    : ALL_PROVIDER_IDS;
 
   await fs.mkdir(outDir, { recursive: true });
   let exported = 0;

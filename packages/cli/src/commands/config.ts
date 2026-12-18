@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises';
-import { getConfigPath, loadConfig, saveConfig, type ProviderId } from '@memmix/core';
+import { ALL_PROVIDER_IDS, getConfigPath, loadConfig, saveConfig, type ProviderId } from '@memmix/core';
 import pc from 'picocolors';
 
 export async function runConfig(opts: {
@@ -37,8 +37,12 @@ export async function runConfig(opts: {
   }
   if (opts.account) {
     const [prov, label] = opts.account.split('=');
-    if (prov && label && prov in config.providers) {
-      config.providers[prov as ProviderId].accountLabel = label;
+    const pid = prov as ProviderId;
+    if (prov && label && ALL_PROVIDER_IDS.includes(pid)) {
+      config.providers[pid] = {
+        ...(config.providers[pid] ?? { enabled: true, accountLabel: 'default' }),
+        accountLabel: label,
+      };
       modified = true;
     } else {
       console.error(pc.red('Invalid --account format. Use e.g. `--account antigravity=work`'));

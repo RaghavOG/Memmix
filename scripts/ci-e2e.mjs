@@ -125,6 +125,9 @@ const env = {
   MEMMIX_ANTIGRAVITY_DIR: agyDir,
   CLAUDE_CONFIG_DIR: claudeDir,
   CODEX_HOME: codexDir,
+  CURSOR_DATA_DIR: path.join(root, '.cursor'),
+  GEMINI_CLI_HOME: path.join(root, '.gemini', 'tmp'),
+  COPILOT_HOME: path.join(root, '.copilot'),
 };
 
 const nodeBin = process.env.MEMMIX_NODE_BIN || 'memmix';
@@ -259,6 +262,15 @@ try {
 
   const searchRes = await (await fetch(`${srvUrl}/api/search?q=rate`)).json();
   assert.ok(searchRes.matches.length >= 1);
+
+  const factsRes = await (await fetch(`${srvUrl}/api/facts`)).json();
+  assert.ok(Array.isArray(factsRes.facts));
+
+  const galRes = await (await fetch(`${srvUrl}/api/gallery`)).json();
+  assert.ok(Array.isArray(galRes.items));
+
+  const verRes = await (await fetch(`${srvUrl}/api/vault/verify`, { method: 'POST' })).json();
+  assert.equal(verRes.ok, true);
   console.log('✓ Node CLI Local Command Center (`memmix serve`) HTTP endpoints passed');
 } finally {
   srvProc.kill();

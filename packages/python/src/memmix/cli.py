@@ -26,6 +26,7 @@ from .config import (
     create_default_config,
     get_config_path,
     get_logs_dir,
+    get_vault_dir,
     load_config,
     load_sync_state,
     save_config,
@@ -33,7 +34,8 @@ from .config import (
 )
 from .credentials import detect_credential_backend, get_secret, set_secret
 from .handoff import list_recent_local_sessions, perform_handoff
-from .providers import detect_all_providers, get_provider_adapter
+from .importers import import_web_history
+from .providers import ALL_PROVIDER_IDS, detect_all_providers, get_provider_adapter
 from .storage import (
     GitHubStorageAdapter,
     MongoStorageAdapter,
@@ -41,7 +43,8 @@ from .storage import (
     PostgresStorageAdapter,
     render_session_markdown,
 )
-from .types import ProviderId
+from .types import ProviderId, SessionBundle
+from .vault import archive_bundles_to_vault, load_vault_manifest, verify_vault_integrity
 
 console = Console()
 
@@ -149,15 +152,17 @@ def init(storage: str | None) -> None:
         raise click.Abort()
 
     config = existing or create_default_config()
-    for pid in ("antigravity", "claude-code", "codex"):
-        config["providers"][pid]["enabled"] = pid in selected
+    for pid in ALL_PROVIDER_IDS:
+        cur_p = config["providers"].setdefault(pid, {"enabled": False, "accountLabel": "default"})
+        cur_p["enabled"] = pid in selected
 
     for pid in selected:
-        cur_label = config["providers"][pid].get("accountLabel", "default")
+        cur_p = config["providers"].setdefault(pid, {"enabled": True, "accountLabel": "default"})
+        cur_label = cur_p.get("accountLabel", "default")
         label = questionary.text(f"Account label for {pid} (e.g. work / personal):", default=cur_label).ask()
         if label is None:
             raise click.Abort()
-        config["providers"][pid]["accountLabel"] = label.strip() or "default"
+        cur_p["accountLabel"] = label.strip() or "default"
 
     if not storage:
         storage = questionary.select(
@@ -244,7 +249,7 @@ def init(storage: str | None) -> None:
 
 
 @cli.command()
-@click.option("-p", "--provider", type=click.Choice(["antigravity", "claude-code", "codex"]), default=None)
+@click.option("-p", "--provider", type=click.Choice(ALL_PROVIDER_IDS), default=None)
 @click.option("--json", "as_json", is_flag=True, help="Output JSON")
 def scan(provider: str | None, as_json: bool) -> None:
     """Discover local conversations across Antigravity, Claude Code, and Codex."""
@@ -314,6 +319,7 @@ def _run_sync_impl(full: bool = False, provider: str | None = None, dry_run: boo
     synced_updated = 0
     skipped = 0
     errors: list[str] = []
+    archived_bundles: list[SessionBundle] = []
 
     try:
         for pid, f, account_label in pending:
@@ -324,6 +330,7 @@ def _run_sync_impl(full: bool = False, provider: str | None = None, dry_run: boo
                 if not bundle:
                     skipped += 1
                     continue
+                archived_bundles.append(bundle)
                 storage.upsert_session(bundle.session)
                 storage.upsert_messages(bundle.session.id, bundle.messages)
                 state["files"][f.file_path] = {
@@ -361,6 +368,11 @@ def _run_sync_impl(full: bool = False, provider: str | None = None, dry_run: boo
         }
 
     save_sync_state(state)
+    if archived_bundles:
+        try:
+            archive_bundles_to_vault(archived_bundles)
+        except Exception:
+            pass
     get_logs_dir().mkdir(parents=True, exist_ok=True)
     with open(get_logs_dir() / "sync.log", "a", encoding="utf-8") as lf:
         lf.write(f"[{now}] synced={synced} skipped={skipped} errors={len(errors)} storage={storage.name}\n")
@@ -376,7 +388,7 @@ def _run_sync_impl(full: bool = False, provider: str | None = None, dry_run: boo
 
 @cli.command()
 @click.option("-f", "--full", is_flag=True, help="Re-sync all sessions ignoring cursor cache")
-@click.option("-p", "--provider", type=click.Choice(["antigravity", "claude-code", "codex"]), default=None)
+@click.option("-p", "--provider", type=click.Choice(ALL_PROVIDER_IDS), default=None)
 @click.option("--dry-run", is_flag=True, help="Show pending sessions without writing")
 def sync(full: bool, provider: str | None, dry_run: bool) -> None:
     """Sync new and updated conversations to your configured storage."""
@@ -515,9 +527,9 @@ def config_cmd(device: str | None, dashboard: str | None, redact: str | None, ac
         if "=" not in account:
             raise click.ClickException("Use `--account provider=label`")
         prov, label = account.split("=", 1)
-        if prov not in config["providers"]:
+        if prov not in ALL_PROVIDER_IDS:
             raise click.ClickException(f"Unknown provider: {prov}")
-        config["providers"][prov]["accountLabel"] = label
+        config["providers"].setdefault(prov, {"enabled": True, "accountLabel": "default"})["accountLabel"] = label
         modified = True
 
     if modified:
@@ -562,7 +574,7 @@ def doctor() -> None:
 @cli.command("export")
 @click.option("-f", "--format", "fmt", type=click.Choice(["md", "json"]), default="md")
 @click.option("-o", "--out", default="./memmix-export")
-@click.option("-p", "--provider", type=click.Choice(["antigravity", "claude-code", "codex"]), default=None)
+@click.option("-p", "--provider", type=click.Choice(ALL_PROVIDER_IDS), default=None)
 def export_cmd(fmt: str, out: str, provider: str | None) -> None:
     """Export local conversations to Markdown or JSON."""
     config = load_config()
@@ -570,7 +582,7 @@ def export_cmd(fmt: str, out: str, provider: str | None) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     device_id = (config or {}).get("deviceId") or re.sub(r"[^a-z0-9-_]", "-", socket.gethostname().lower())
     redact = (config or {}).get("redactSecrets", True)
-    pids: list[ProviderId] = [provider] if provider else ["antigravity", "claude-code", "codex"]  # type: ignore[list-item]
+    pids: list[ProviderId] = [provider] if provider else list(ALL_PROVIDER_IDS)  # type: ignore[assignment]
 
     exported = 0
     for pid in pids:
@@ -826,6 +838,67 @@ def serve_cmd(port: int, no_open: bool) -> None:
 def local_cmd(port: int, no_open: bool) -> None:
     """Alias for `memmix-py serve`."""
     _serve_impl(port, no_open)
+
+
+@cli.command("import")
+@click.argument("file_path", type=click.Path(exists=True))
+@click.option("--from", "source", type=click.Choice(["chatgpt", "claude", "claude-web"]), default="chatgpt", help="Source format")
+def import_cmd(file_path: str, source: str) -> None:
+    """Import ChatGPT or Claude.ai export (.json or .zip) into your Memmix vault."""
+    norm_src = "chatgpt" if source == "chatgpt" else "claude-web"
+    config = load_config()
+    res = import_web_history(
+        norm_src,
+        file_path=file_path,
+        device_id=(config or {}).get("deviceId"),
+        redact=(config or {}).get("redactSecrets", True),
+    )
+    console.print(f"[green]✓ Imported {res['importedCount']} {norm_src} conversation(s) into {res['targetDir']}[/green]")
+
+
+@cli.command("vault")
+@click.argument("action", type=click.Choice(["status", "snapshot", "verify"]), default="status")
+def vault_cmd(action: str) -> None:
+    """Manage local append-only SHA-256 checksummed vault (status, snapshot, verify)."""
+    if action == "snapshot":
+        config = load_config()
+        dev = (config or {}).get("deviceId") or re.sub(r"[^a-z0-9-_]", "-", socket.gethostname().lower())
+        redact = (config or {}).get("redactSecrets", True)
+        bundles: list[SessionBundle] = []
+        for det in detect_all_providers(config):
+            if not det.detected:
+                continue
+            adapter = get_provider_adapter(det.provider, config)
+            label = (config or {}).get("providers", {}).get(det.provider, {}).get("accountLabel", "default")
+            for f in adapter.discover():
+                b = adapter.parse(f, device_id=dev, account_label=label, redact=redact)
+                if b:
+                    bundles.append(b)
+        res = archive_bundles_to_vault(bundles)
+        console.print(f"[green]✓ Vault snapshot complete ({res['archivedCount']} new/updated, {res['totalSessions']} total).[/green]")
+        return
+
+    if action == "verify":
+        res = verify_vault_integrity()
+        if res["ok"]:
+            console.print(f"[green]✓ Vault integrity verified ({res['verifiedBlobs']} blobs, {res['ledgerEntries']} ledger entries, 0 errors)[/green]")
+        else:
+            console.print(f"[red]✗ Vault verification found {len(res['errors'])} issue(s):[/red]")
+            for err in res["errors"][:15]:
+                console.print(f"  [red]- {err}[/red]")
+            sys.exit(1)
+        return
+
+    m = load_vault_manifest()
+    console.print("")
+    console.print("[bold]Memmix Local Append-Only Vault[/bold]")
+    console.print(f"  Directory:     [cyan]{get_vault_dir()}[/cyan]")
+    console.print(f"  Blobs:         {m['blobCount']}")
+    console.print(f"  Ledger chains: {m['ledgerCount']}")
+    console.print(f"  Sessions:      {len(m['sessionHashes'])}")
+    console.print(f"  Last verified: {m.get('lastVerifiedAt') or 'never'}")
+    console.print(f"  Integrity:     {m.get('lastVerifyOk')}")
+    console.print("")
 
 
 @cli.command("help")

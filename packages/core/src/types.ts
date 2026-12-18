@@ -1,4 +1,12 @@
-export type ProviderId = 'antigravity' | 'claude-code' | 'codex';
+export type ProviderId =
+  | 'antigravity'
+  | 'claude-code'
+  | 'codex'
+  | 'cursor'
+  | 'gemini-cli'
+  | 'copilot-cli'
+  | 'chatgpt'
+  | 'claude-web';
 
 export type StorageDestinationType = 'github' | 'mongodb' | 'postgres' | 'github+mongodb' | 'github+postgres';
 
@@ -139,6 +147,12 @@ export interface ProviderConfig {
   customPath?: string;
 }
 
+export interface ModelRateConfig {
+  inputPer1M: number;
+  outputPer1M: number;
+  cacheReadPer1M?: number;
+}
+
 export interface MemmixConfig {
   version: 1;
   deviceId: string;
@@ -146,7 +160,9 @@ export interface MemmixConfig {
   storage: StorageDestinationType;
   redactSecrets: boolean;
   maxToolOutputBytes: number;
-  providers: Record<ProviderId, ProviderConfig>;
+  theme?: 'dark' | 'light';
+  modelRates?: Record<string, ModelRateConfig>;
+  providers: Partial<Record<ProviderId, ProviderConfig>>;
   github?: {
     repo: string; // e.g. "RaghavOG/memmix-backup"
     branch: string;

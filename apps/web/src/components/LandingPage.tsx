@@ -254,7 +254,7 @@ export function LandingPage({
           <div className="space-y-6 lg:col-span-7">
             <div className="inline-flex items-center gap-2 border border-amber-500/30 bg-amber-500/10 px-3 py-1 font-mono text-[11px] text-amber-300">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>Antigravity · Claude Code · OpenAI Codex</span>
+              <span>Antigravity · Claude Code · Codex · Cursor · Gemini CLI · Copilot</span>
             </div>
 
             <h1 className="text-4xl font-bold tracking-tight text-slate-50 sm:text-5xl lg:leading-[1.08]">
@@ -419,7 +419,7 @@ export function LandingPage({
                 <span>Multi-Laptop &amp; Multi-Account Sync</span>
               </div>
               <p className="text-xs leading-relaxed text-slate-400">
-                Collects logs from Antigravity, Claude Code, and Codex tagged by <code className="text-slate-300">deviceId</code> and account label—writing conflict-free per-device paths in Git and upserts in DB.
+                Collects logs from Antigravity, Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI, and ChatGPT/Claude.ai imports—writing conflict-free per-device paths in Git, DBs, and an append-only SHA-256 local vault.
               </p>
             </div>
 
@@ -466,10 +466,10 @@ export function LandingPage({
             <div className="border border-[#1f2733] bg-[#0b0e12] p-5">
               <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-100">
                 <Search className="h-4 w-4 text-amber-400" />
-                <span>Local Command Center, Search &amp; Analytics</span>
+                <span>Local Command Center, FTS5 Search &amp; Vault</span>
               </div>
               <p className="text-xs leading-relaxed text-slate-400">
-                Run <code className="text-slate-300">npx memmix serve</code> (or <code className="text-slate-300">memmix-py serve</code>) for a fast <code className="text-slate-300">127.0.0.1</code> UI with token/cost analytics, sub-ms full-text search, Ctrl+K command palette, and live incremental sync.
+                Run <code className="text-slate-300">npx memmix serve</code> for a live SSE <code className="text-slate-300">127.0.0.1</code> UI with SQLite FTS5 sub-ms search, KPI deltas, red/green diffs, Facts, Gallery, and SHA-256 vault verification.
               </p>
             </div>
           </div>

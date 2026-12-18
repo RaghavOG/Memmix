@@ -17,9 +17,13 @@ Memmix never hosts user conversations or stores user database credentials on a t
 
 ## Local Provider Paths
 
-- **Antigravity**: `~/.gemini/antigravity/brain/<session-id>/.system_generated/logs/transcript.jsonl` (plus `transcript_full.jsonl` and `brain/<session-id>/*.md` artifacts)
+- **Antigravity**: `~/.gemini/antigravity/brain/<session-id>/.system_generated/logs/transcript.jsonl`
 - **Claude Code**: `~/.claude/projects/<encoded-cwd>/<session-id>.jsonl`
 - **OpenAI Codex**: `~/.codex/sessions/YYYY/MM/DD/rollout-<timestamp>-<session-id>.jsonl`
+- **Cursor**: `~/.cursor/chats/*` & `Cursor/User/workspaceStorage/*/state.vscdb`
+- **Gemini CLI**: `~/.gemini/tmp/*/chats/session-*.json`
+- **GitHub Copilot CLI**: `~/.copilot/session-state/*.jsonl`
+- **ChatGPT & Claude.ai Imports**: `~/.memmix/imports/{chatgpt,claude-web}/*.json` (via `memmix import`)
 
 ---
 
@@ -76,7 +80,9 @@ memmix-py --help
   - `--to claude-code`: Writes valid DAG-linked JSONL into `~/.claude/projects/<slug>/<uuid>.jsonl` for `claude --resume <uuid>`
   - `--to codex`: Writes valid rollout JSONL into `~/.codex/sessions/YYYY/MM/DD/rollout-...-<uuid>.jsonl` for `codex resume <uuid>`
   - `--to antigravity`: Writes `.memmix-handoff.md` in target workspace + copies continuation prompt to clipboard
-- `memmix serve [-p|--port 4545] [--no-open]` (alias: `local`, or `npx memmix serve`) — Launch the 100% local Command Center UI on `127.0.0.1`: Pulse overview, token & cost analytics, sub-millisecond full-text search, interactive Claude Code follow-ups, cross-provider handoff, and Vault sync trigger
+- `memmix serve [-p|--port 4545] [--no-open]` (alias: `local`, or `npx memmix serve`) — Launch the 100% local Command Center UI on `127.0.0.1`: Live SSE updates, Pulse overview with KPI deltas, `Today by hour`, red/green Diff viewer, Facts, Artifact Gallery, Settings, `+ New Session`, SQLite FTS5 search, cross-provider handoff, and Vault verify
+- `memmix import <file.json|file.zip> --from chatgpt|claude` — Import ChatGPT & Claude.ai export archives cleanly into `~/.memmix/imports/`
+- `memmix vault [status|snapshot|verify]` — Manage local append-only SHA-256 checksummed vault (`~/.memmix/vault/`) and verify ledger integrity
 - `memmix open [--url <url>] [--local] [--print-only]` — Open the Memmix web dashboard (`https://memmix.raghavsingla.tech/dashboard`)
 - `memmix contact [--json]` — Print maintainer GitHub & email contact info
 - `memmix help [command]` — Show help

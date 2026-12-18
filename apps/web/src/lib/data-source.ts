@@ -1,5 +1,6 @@
 import os from 'node:os';
 import {
+  ALL_PROVIDER_IDS,
   getProviderAdapter,
   loadConfig,
   type NormalizedMessage,
@@ -94,7 +95,7 @@ export async function listSessions(conn: ConnectionConfig, filters: SessionListF
   if (conn.mode === 'local') {
     const cfg = await loadConfig();
     const deviceId = cfg?.deviceId || os.hostname().toLowerCase().replace(/[^a-z0-9-_]/g, '-');
-    const providers: ProviderId[] = ['antigravity', 'claude-code', 'codex'];
+    const providers: ProviderId[] = ALL_PROVIDER_IDS;
     const all: SessionSummary[] = [];
 
     for (const pid of providers) {

@@ -3,7 +3,16 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal, Protocol
 
-ProviderId = Literal["antigravity", "claude-code", "codex"]
+ProviderId = Literal[
+    "antigravity",
+    "claude-code",
+    "codex",
+    "cursor",
+    "gemini-cli",
+    "copilot-cli",
+    "chatgpt",
+    "claude-web",
+]
 MessageRole = Literal["user", "assistant", "system", "tool"]
 
 
