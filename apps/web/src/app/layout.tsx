@@ -21,13 +21,20 @@ export const metadata: Metadata = {
     template: '%s | Memmix by Raghav Singla',
   },
   description:
-    'Sync, redact, search, and hand off AI coding conversations from Antigravity, Claude Code, and OpenAI Codex across every device into your own GitHub repo, MongoDB, or PostgreSQL database.',
+    'Sync, redact, search (SQLite FTS5), and hand off AI coding conversations from Antigravity, Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI, and ChatGPT/Claude.ai exports into a SHA-256 local vault, GitHub repo, MongoDB, or PostgreSQL.',
   keywords: [
     'Memmix',
     'AI coding chat sync',
     'Claude Code history backup',
     'Antigravity transcript sync',
     'OpenAI Codex session archive',
+    'Cursor chat history backup',
+    'Gemini CLI session sync',
+    'GitHub Copilot CLI history',
+    'ChatGPT export importer',
+    'Claude export importer',
+    'SQLite FTS5 chat search',
+    'memmix serve',
     'cross-provider chat handoff',
     'claude resume converter',
     'Raghav Singla',
@@ -45,13 +52,13 @@ export const metadata: Metadata = {
     siteName: 'Memmix',
     title: 'Memmix — One Home for All Your AI Coding Conversations',
     description:
-      'Collect, redact, and sync Antigravity, Claude Code, and Codex chats across laptops to your own GitHub, MongoDB, or PostgreSQL—and hand off sessions between AI agents.',
+      'Collect, redact, search with SQLite FTS5, and sync Antigravity, Claude Code, Codex, Cursor, Gemini CLI, and Copilot CLI chats—plus ChatGPT/Claude.ai imports—to a SHA-256 vault, GitHub, MongoDB, or PostgreSQL.',
   },
   twitter: {
     card: 'summary_large_image',
     title: 'Memmix — Unified AI Coding Conversation Archive',
     description:
-      'Sync Antigravity, Claude Code & Codex chats across devices to your own storage, and hand off threads between agents.',
+      'Sync Antigravity, Claude Code, Codex, Cursor, Gemini CLI & Copilot chats, search in <1ms with SQLite FTS5, and hand off threads between agents.',
     creator: '@RaghavOG',
   },
   robots: {

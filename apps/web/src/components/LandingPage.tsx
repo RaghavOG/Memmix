@@ -71,6 +71,10 @@ const FAQS = [
     q: 'How are my GitHub repo and database credentials protected?',
     a: 'Before leaving your laptop, the CLI scrubs API keys, tokens, and DB URI passwords. On the dashboard, you can grant read-only access to just your backup repo with the Memmix GitHub App—or store encrypted database URIs using per-record HKDF-SHA256 + AES-256-GCM.',
   },
+  {
+    q: 'Does Memmix include a local dashboard, SQLite FTS5 search, and a SHA-256 vault?',
+    a: 'Yes. Run `npx memmix serve` (or `python -m memmix serve`) for a 100% local 127.0.0.1 Command Center with live SSE updates, KPI deltas, red/green diffs, persistent SQLite FTS5 full-text search, Facts & Fixes, Artifact Gallery, and a SHA-256 append-only vault (`memmix vault verify`). It also supports Cursor, Gemini CLI, Copilot CLI, and ChatGPT/Claude.ai imports (`memmix import`).',
+  },
 ];
 
 const LANDING_JSON_LD = {
@@ -112,7 +116,7 @@ const LANDING_JSON_LD = {
       operatingSystem: 'Windows, macOS, Linux',
       url: 'https://memmix.raghavsingla.tech',
       downloadUrl: 'https://www.npmjs.com/package/memmix',
-      softwareVersion: '0.1.2',
+      softwareVersion: '0.2.0',
       offers: {
         '@type': 'Offer',
         price: '0',

@@ -4,14 +4,14 @@ import { DocsClient } from '@/components/DocsClient';
 export const metadata: Metadata = {
   title: 'Documentation & CLI Command Reference',
   description:
-    'Complete Memmix CLI documentation for Node.js and Python: sync Antigravity, Claude Code, and OpenAI Codex chats to GitHub, MongoDB, or PostgreSQL and hand off sessions across AI agents.',
+    'Complete Memmix v0.2.0 CLI documentation for Node.js and Python: sync Antigravity, Claude Code, Codex, Cursor, Gemini CLI, and Copilot CLI chats, import ChatGPT/Claude.ai archives, run memmix serve with SQLite FTS5 search, and verify your SHA-256 vault.',
   alternates: {
     canonical: '/docs',
   },
   openGraph: {
     title: 'Memmix Documentation & CLI Reference',
     description:
-      'Step-by-step setup, all 13 CLI commands, AI agent setup prompt (/llm.txt), and cross-provider handoff guide.',
+      'Step-by-step setup, all 16 CLI commands (including memmix serve, import & vault), AI agent setup prompt (/llm.txt), and cross-provider handoff guide.',
     url: 'https://memmix.raghavsingla.tech/docs',
     type: 'article',
   },
@@ -19,7 +19,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'Memmix Documentation & CLI Command Reference',
     description:
-      'Node.js & Python CLI setup, GitHub App / DB sync, and compaction-aware cross-agent handoff.',
+      'Node.js & Python CLI setup, local Command Center (memmix serve), SQLite FTS5 search, SHA-256 vault, GitHub App / DB sync, and cross-agent handoff.',
   },
 };
 
@@ -30,7 +30,7 @@ const DOCS_JSON_LD = {
       '@type': 'TechArticle',
       headline: 'Memmix CLI Documentation & Command Reference (Node.js & Python)',
       description:
-        'Complete guide to syncing Antigravity, Claude Code, and OpenAI Codex conversations across devices and running cross-provider handoffs.',
+        'Complete guide to syncing Antigravity, Claude Code, Codex, Cursor, Gemini CLI, and Copilot CLI conversations, importing ChatGPT/Claude.ai exports, running memmix serve with SQLite FTS5 search, and verifying a SHA-256 append-only vault.',
       url: 'https://memmix.raghavsingla.tech/docs',
       author: {
         '@type': 'Person',
@@ -53,9 +53,9 @@ const DOCS_JSON_LD = {
     },
     {
       '@type': 'HowTo',
-      name: 'How to sync Antigravity, Claude Code, and OpenAI Codex conversations across devices with Memmix',
+      name: 'How to sync Antigravity, Claude Code, Codex, Cursor, Gemini CLI, and Copilot CLI conversations with Memmix',
       description:
-        'Install the Memmix CLI, select your AI coding providers and storage destination (GitHub, MongoDB, or PostgreSQL), and view or hand off conversations across agents.',
+        'Install the Memmix CLI, select your AI coding providers and storage destination (local SHA-256 vault, GitHub, MongoDB, or PostgreSQL), import ChatGPT/Claude.ai exports, and browse with memmix serve or the web dashboard.',
       author: {
         '@type': 'Person',
         name: 'Raghav Singla',
@@ -70,12 +70,12 @@ const DOCS_JSON_LD = {
         {
           '@type': 'HowToStep',
           name: 'Initialize providers and storage',
-          text: 'Run `memmix init` to auto-detect Antigravity, Claude Code, and Codex, label your device/accounts, and connect GitHub, MongoDB, or PostgreSQL.',
+          text: 'Run `memmix init` to auto-detect Antigravity, Claude Code, Codex, Cursor, Gemini CLI, and Copilot CLI, label your device/accounts, and connect GitHub, MongoDB, or PostgreSQL.',
         },
         {
           '@type': 'HowToStep',
-          name: 'Sync and open the web dashboard',
-          text: 'Run `memmix sync` to redact secrets and upload changed chats, then run `memmix open` to browse at https://memmix.raghavsingla.tech/dashboard.',
+          name: 'Sync, import, and search locally or in the web dashboard',
+          text: 'Run `memmix sync` to archive into your SHA-256 vault and remote storage, `memmix import` for ChatGPT/Claude.ai archives, and `memmix serve` for the local 127.0.0.1 Command Center with SQLite FTS5 search—or `memmix open` for https://memmix.raghavsingla.tech/dashboard.',
         },
       ],
     },
