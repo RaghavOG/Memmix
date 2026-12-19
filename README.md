@@ -2,43 +2,65 @@
 
 **One home for all your AI coding conversations.**
 
-Memmix collects conversations from AI coding tools across all your laptops and accounts, redacts sensitive secrets locally, normalizes them into one schema, and syncs them to **your own storage**—a private GitHub repository, your own MongoDB/PostgreSQL database, or both.
+Memmix collects conversations from AI coding tools across all your laptops and accounts, redacts sensitive secrets locally, indexes them in **persistent SQLite FTS5** for `<1ms` search, archives immutable **SHA-256 checksummed snapshots**, and syncs them to **your own storage**—a private GitHub repository, your own MongoDB/PostgreSQL database, or both.
 
 > **Your conversations, your storage, your control.** Memmix never hosts your chats or stores your database credentials on a third-party platform.
+>
+> Website: https://memmix.raghavsingla.tech · Docs: https://memmix.raghavsingla.tech/docs · Agent setup guide: https://memmix.raghavsingla.tech/llms.txt
 
 ---
 
-## Supported Providers
+## Supported Providers & Importers (8 Sources)
 
-| Provider | Local Storage Path |
+| Provider | Local Storage Path / Source |
 | --- | --- |
 | **Antigravity** | `~/.gemini/antigravity/brain/<session-id>/.system_generated/logs/transcript.jsonl` |
 | **Claude Code** | `~/.claude/projects/<encoded-project>/<session-id>.jsonl` |
 | **OpenAI Codex** | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` |
-
-*(Planned: Cursor, Gemini CLI, Aider, Continue)*
+| **Cursor** | `~/.cursor/chats/*` & `Cursor/User/workspaceStorage/*/state.vscdb` (SQLite) |
+| **Gemini CLI** | `~/.gemini/tmp/*/chats/session-*.json` |
+| **GitHub Copilot CLI** | `~/.copilot/session-state/*.jsonl` |
+| **ChatGPT Web Exports** | `.json` or `.zip` export via `memmix import <file> --from chatgpt` |
+| **Claude.ai Web Exports** | `.json` or `.zip` export via `memmix import <file> --from claude` |
 
 ---
 
 ## Quick Start
 
-### 1. Install & Initialize the CLI
+### 1. Launch the Local Command Center (`127.0.0.1:4545`)
+
+Zero cloud setup required—run directly with `npx` or after installing globally:
 
 ```bash
-npm install -g memmix
-memmix init
+# Node.js CLI
+npx memmix serve        # or: npm install -g memmix && memmix serve
+
+# Python CLI
+python -m pip install memmix
+python -m memmix serve  # or: memmix-py serve
 ```
 
-The interactive wizard detects your installed AI tools, asks for per-provider account labels (e.g. `google-personal` vs `google-work`), lets you choose your storage destination (`GitHub`, `MongoDB`, `PostgreSQL / Supabase / Neon`, or `GitHub + Database`), and stores secrets in your OS credential store (Windows DPAPI / macOS Keychain / Linux Secret Service).
+What you get on `http://127.0.0.1:4545` (strictly localhost-only):
+- **Live SSE Auto-Refresh (`/api/events`)**: Watches local provider folders and updates the UI as chats change.
+- **Pulse Overview**: Live & recent session cards (`waiting for you` / `running` + elapsed span), 6 KPI cards (`Sessions`, `User Prompts`, `Tokens`, `Est. Cost`, `Tool Calls`, `Tool Errors`) with **sparklines** and **period-over-period `%` deltas**, `Est. Spend` (`Model` / `Project` / `Tool`), `Tools` (with red fail share), `Today by Hour`, `Most Active Projects`, and `Needs Attention` alerts.
+- **Sessions & Unified Diff Viewer**: Filter by all 8 providers, toggle **Clean View** vs **Raw + Diffs View** (red/green diffs for edit/write/patch tools), expand the latest **Compaction Summary**, jump via **All User Prompts**, send follow-ups to Claude Code sessions, or launch a **`+ New Session`** for Claude Code / Codex.
+- **Sub-Millisecond Full-Text Search**: Persistent **SQLite FTS5** index (`~/.memmix/index.db`) with BM25 ranking and snippet extraction across messages, tool names, and error traces.
+- **Facts & Fixes**: Automatically extracts bug fixes/decisions, compaction notes, and working shell commands linked to their source sessions.
+- **Artifact Gallery**: Previews local image screenshots and Markdown artifacts safely from provider directories.
+- **Vault, Integrity & Web Import**: Verify SHA-256 vault checksums, trigger incremental syncs, or upload ChatGPT/Claude.ai `.json`/`.zip` exports right from the browser.
+- **Settings**, **`Ctrl+K` / `Cmd+K` Command Palette**, and **Light / Dark Theme Toggle**.
 
-### 2. Sync Your Conversations
+### 2. Sync Across Laptops to Your Own Storage
 
 ```bash
-memmix sync        # Incremental sync (skips unchanged sessions)
+memmix init        # Interactive wizard: pick providers, labels, device ID & storage
+memmix sync        # Incremental sync (skips unchanged sessions, updates SHA-256 vault)
 memmix watch       # Continuous background file watcher
 ```
 
-### 3. Open the Next.js Web Dashboard
+Supported destinations: **Private GitHub Repo**, **MongoDB / MongoDB Atlas**, **PostgreSQL / Supabase / Neon**, or **Both (`github+mongodb` / `github+postgres`)**. Secrets and DB URIs are stored in your OS credential store (Windows DPAPI / macOS Keychain / Linux Secret Service).
+
+### 3. Open the Hosted or Local Next.js Web Dashboard
 
 ```bash
 pnpm install
@@ -46,27 +68,38 @@ pnpm build:packages
 pnpm dev:web
 ```
 
-Open `http://localhost:3456`:
-- **Authenticated Accounts + Admin Dashboard (`/admin`)**: Sign in via Email/Password or GitHub OAuth; admins can track total users, active sessions, connector breakdown, and security audit logs.
-- **GitHub / MongoDB / PostgreSQL Connectors**: Saved connectors are encrypted per-record with HKDF-SHA256 + AES-256-GCM.
-- **Local Live Mode**: Preview local Antigravity, Claude Code, and Codex logs directly on localhost.
+- **Auth & Admin Dashboard (`/admin`)**: Email/Password (`scrypt`) or GitHub OAuth login; protected `/dashboard` and `/admin` routes.
+- **Zero-Trust Connectors**: 1-click Read-Only **GitHub App**, Fine-grained PAT, MongoDB, or PostgreSQL URIs encrypted per-record with **HKDF-SHA256 + AES-256-GCM**.
+- **Hosted Version**: https://memmix.raghavsingla.tech/dashboard (run `memmix open`).
 
 ---
 
-## CLI Commands
+## Local Security & Integrity
+
+- **Secret Redaction Before Sync/Import**: Masks API keys (`sk-`, `ghp_`, `github_pat_`, `AIza`, `AKIA`, `hf_`, `npm_`, `pypi-`, `npg_`, `sbp_`), DB URI passwords, Bearer tokens, private keys, and `.env` secrets locally before leaving your laptop.
+- **Append-Only SHA-256 Vault (`~/.memmix/vault/`)**: Mirrors immutable content-addressed JSON blobs (`blobs/<sha256>.json`) and a chained-hash ledger (`ledger.jsonl`), protecting against auto-purge (e.g., Claude Code's ~30-day transcript cleanup). Verify anytime with `memmix vault verify`.
+- **Persistent SQLite FTS5 Index (`~/.memmix/index.db`)**: Incremental `contentHash`-keyed indexing in WAL mode (via built-in `node:sqlite` in Node 22.5+/24 with in-memory fallback, and built-in `sqlite3` in Python).
+
+---
+
+## All CLI Commands (Node `memmix` & Python `memmix-py`)
 
 | Command | Purpose |
 | --- | --- |
-| `memmix init` | Interactive first-time setup wizard (`--storage github\|mongodb\|postgres\|github+mongodb\|github+postgres`) |
-| `memmix scan` | Discover local chats across Antigravity, Claude Code, and Codex |
+| `memmix serve` | Launch the local-first Command Center on `127.0.0.1:4545` (alias: `local`) |
+| `memmix init` | Interactive setup wizard (`--storage github\|mongodb\|postgres\|github+mongodb\|github+postgres`) |
+| `memmix scan` | Discover local chats across all detected providers (`-p provider`, `--json`) |
 | `memmix sync` | Sync new and updated conversations (`--full`, `--dry-run`, `--provider`) |
 | `memmix watch` | Continuously watch provider directories and sync updates |
-| `memmix status` | Show device ID, credential backend, and sync state |
-| `memmix providers` | List detected AI tools and session counts |
-| `memmix config` | View or update `~/.memmix/config.json` (`--device`, `--account`, `--redact`, `--reset`) |
-| `memmix doctor` | Diagnose Node, Git, providers, credentials, and storage connectivity |
+| `memmix handoff` | Copy & continue a chat across providers (alias: `continue`, `--launch`) |
+| `memmix import` | Import ChatGPT or Claude.ai export (`.json` or `.zip`) into `~/.memmix/imports/` |
+| `memmix vault` | Manage local append-only SHA-256 vault (`status`, `snapshot`, `verify`) |
 | `memmix export` | Export local conversations as Markdown or JSON (`--format md\|json --out ./memmix-export`) |
-| `memmix handoff` | Copy & continue a chat from one provider (e.g. Antigravity) inside another (e.g. Claude Code / Codex) |
+| `memmix providers` | List detected AI tools, paths, account labels, and session counts |
+| `memmix status` | Show device ID, credential backend, and sync state |
+| `memmix config` | View or update `~/.memmix/config.json` (`--device`, `--account`, `--redact`, `--reset`) |
+| `memmix doctor` | Diagnose runtime, Git, providers, credentials, and storage connectivity |
+| `memmix open` | Open the Memmix web dashboard (aliases: `ui`, `dashboard`) |
 | `memmix contact` | Show maintainer GitHub and email contact information |
 | `memmix help` | Display help for any command |
 
@@ -80,18 +113,18 @@ memmix handoff --from antigravity --to claude-code
 memmix handoff --session <id-or-title> --to claude-code --launch
 ```
 
-`memmix handoff` (alias `memmix continue`) converts the conversation into a valid target session file (`claude --resume <uuid>` for Claude Code, `codex resume <uuid>` for Codex, or `.memmix-handoff.md` + clipboard prompt for Antigravity).
+`memmix handoff` preserves the latest compaction summary plus all user prompts and clean assistant replies (stripping tool/thinking noise by default; pass `--include-tools` or `--include-thinking` if needed) and writes a valid resumable session file (`claude --resume <uuid>`, `codex resume <uuid>`, or `.memmix-handoff.md` + clipboard prompt for Antigravity).
 
 ---
 
 ## Python Package (`packages/python`)
 
-Memmix also ships a full-parity Python package using the exact same `~/.memmix/` config/state, OS credential store, GitHub layout, and MongoDB/PostgreSQL schemas:
+Memmix ships a full-parity Python package using the exact same `~/.memmix/` config, state, vault, FTS5 index, OS credential store, GitHub layout, and MongoDB/PostgreSQL schemas:
 
 ```bash
-pip install memmix
+python -m pip install memmix
 memmix-py --help
-# or:
+# or (especially on Windows if .exe shims are blocked):
 python -m memmix --help
 ```
 
@@ -109,7 +142,10 @@ memmix-backup/
 │   │   │   ├── transcript.md
 │   │   │   └── artifacts/
 │   │   ├── claude-code/
-│   │   └── codex/
+│   │   ├── codex/
+│   │   ├── cursor/
+│   │   ├── gemini-cli/
+│   │   └── copilot-cli/
 │   └── laptop-office/
 ├── index/
 │   └── devices/
@@ -140,3 +176,9 @@ cd packages/python
 python -m build
 python -m twine upload dist/*
 ```
+
+---
+
+## License
+
+MIT — built by [Raghav Singla](https://raghavsingla.tech) ([GitHub](https://github.com/RaghavOG)).
