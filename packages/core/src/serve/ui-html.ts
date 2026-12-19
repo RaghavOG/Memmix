@@ -87,18 +87,38 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
     .bar-track { height: 6px; background: rgba(148,163,184,0.14); overflow: hidden; margin-top: 5px; display: flex; }
     .bar-fill { height: 100%; background: var(--amber); }
     .bar-fail { height: 100%; background: var(--rose); }
-    .split-sessions { display: grid; grid-template-columns: 340px minmax(0, 1fr); height: 100%; margin: -20px; }
+    .split-sessions { display: grid; grid-template-columns: 300px minmax(0, 1fr); height: 100%; margin: -20px; }
     .sess-list { border-right: 1px solid var(--border); background: var(--panel); overflow-y: auto; display: flex; flex-direction: column; }
-    .sess-item { padding: 11px 14px; border-bottom: 1px solid var(--border); cursor: pointer; text-align: left; background: transparent; border-left: 2px solid transparent; width: 100%; border-top: 0; border-right: 0; }
-    .sess-item:hover { background: rgba(148,163,184,0.06); }
-    .sess-item.active { background: rgba(245,158,11,0.08); border-left-color: var(--amber); }
-    .sess-detail { overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+    .sess-item { padding: 7px 10px; border-bottom: 1px solid var(--border); cursor: pointer; text-align: left; background: transparent; border-left: 2px solid transparent; width: 100%; border-top: 0; border-right: 0; display: block; }
+    .sess-item:hover { background: rgba(148,163,184,0.07); }
+    .sess-item.active { background: rgba(245,158,11,0.09); border-left-color: var(--amber); }
+    .sess-title-clamp { font-weight: 600; font-size: 12px; margin-top: 3px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sess-detail-wrap { position: relative; min-width: 0; height: 100%; overflow: hidden; display: flex; flex-direction: column; }
+    .sess-detail { overflow-y: auto; padding: 18px 20px 64px; display: flex; flex-direction: column; gap: 12px; flex: 1; }
+    .jump-bar { position: sticky; bottom: 10px; margin-left: auto; z-index: 15; display: inline-flex; gap: 6px; padding: 4px; background: var(--panel); border: 1px solid var(--border-hi); box-shadow: 0 4px 16px rgba(0,0,0,0.35); }
+    .prov-icon { width: 12px; height: 12px; flex-shrink: 0; display: inline-block; vertical-align: -1px; }
     .msg { border: 1px solid var(--border); border-left-width: 3px; background: var(--panel-2); padding: 12px 14px; }
     .msg-user { border-left-color: var(--amber); }
     .msg-assistant { border-left-color: var(--emerald); }
     .msg-system { border-left-color: var(--dim); }
     .msg-tool { border-left-color: var(--sky); }
-    .msg-body { white-space: pre-wrap; word-break: break-word; line-height: 1.55; margin-top: 8px; font-size: 13px; }
+    .msg-body { word-break: break-word; line-height: 1.6; margin-top: 8px; font-size: 13px; }
+    .md-p { margin: 0 0 8px; }
+    .md-p:last-child { margin-bottom: 0; }
+    .md-h1, .md-h2, .md-h3, .md-h4 { margin: 12px 0 6px; font-weight: 700; line-height: 1.3; color: var(--text); }
+    .md-h1 { font-size: 17px; }
+    .md-h2 { font-size: 15px; }
+    .md-h3 { font-size: 13.5px; color: #f59e0b; }
+    .md-h4 { font-size: 12.5px; color: var(--muted); }
+    .md-ul, .md-ol { margin: 4px 0 8px; padding-left: 20px; }
+    .md-ul li, .md-ol li { margin: 3px 0; }
+    .md-hr { border: 0; border-top: 1px solid var(--border); margin: 10px 0; }
+    .md-quote { border-left: 3px solid var(--border-hi); margin: 6px 0; padding: 4px 10px; color: var(--muted); background: rgba(148,163,184,0.05); }
+    .md-inline-code { font-family: var(--mono); font-size: 11.5px; padding: 1px 5px; border: 1px solid var(--border); background: var(--bg); color: #f59e0b; border-radius: 3px; }
+    .md-link { color: #38bdf8; text-decoration: underline; text-underline-offset: 2px; }
+    .md-code-wrap { margin: 8px 0; border: 1px solid var(--border); background: var(--bg); overflow: hidden; }
+    .md-code-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 10px; border-bottom: 1px solid var(--border); background: rgba(148,163,184,0.06); font-family: var(--mono); font-size: 10.5px; color: var(--dim); }
+    .md-code-pre { margin: 0; padding: 10px 12px; font-family: var(--mono); font-size: 11.5px; overflow-x: auto; white-space: pre; line-height: 1.5; }
     .code-box { background: var(--bg); border: 1px solid var(--border); padding: 10px 12px; font-family: var(--mono); font-size: 11.5px; overflow-x: auto; white-space: pre-wrap; }
     .diff-box { background: var(--bg); border: 1px solid var(--border); font-family: var(--mono); font-size: 11px; overflow-x: auto; margin-top: 6px; }
     .diff-del { background: rgba(244,63,94,0.16); color: #fda4af; padding: 2px 10px; white-space: pre-wrap; }
@@ -256,10 +276,126 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         'claude-web': 'Claude.ai'
       };
 
+      var PROV_ICONS = {
+        'antigravity': '<svg class="prov-icon" viewBox="0 0 16 16" fill="none"><path d="M8 1.5L13.5 13.5H10.7L8 7.4L5.3 13.5H2.5L8 1.5Z" fill="currentColor"/><circle cx="8" cy="12" r="1.4" fill="currentColor"/></svg>',
+        'claude-code': '<svg class="prov-icon" viewBox="0 0 16 16" fill="none"><path d="M8 1.5L9.4 6.2L14 4.8L10.3 8L14 11.2L9.4 9.8L8 14.5L6.6 9.8L2 11.2L5.7 8L2 4.8L6.6 6.2L8 1.5Z" fill="currentColor"/></svg>',
+        'codex': '<svg class="prov-icon" viewBox="0 0 16 16" fill="none"><path d="M3 4L7 8L3 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.5 12H13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+        'cursor': '<svg class="prov-icon" viewBox="0 0 16 16" fill="none"><path d="M3 2L13 7.5L8.2 9L6.7 13.8L3 2Z" fill="currentColor"/></svg>',
+        'gemini-cli': '<svg class="prov-icon" viewBox="0 0 16 16" fill="none"><path d="M8 1C8.5 5 11 7.5 15 8C11 8.5 8.5 11 8 15C7.5 11 5 8.5 1 8C5 7.5 7.5 5 8 1Z" fill="currentColor"/></svg>',
+        'copilot-cli': '<svg class="prov-icon" viewBox="0 0 16 16" fill="none"><rect x="2" y="4.5" width="12" height="7" rx="3" stroke="currentColor" stroke-width="1.5"/><circle cx="6" cy="8" r="1.2" fill="currentColor"/><circle cx="10" cy="8" r="1.2" fill="currentColor"/></svg>',
+        'chatgpt': '<svg class="prov-icon" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 2"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>',
+        'claude-web': '<svg class="prov-icon" viewBox="0 0 16 16" fill="none"><path d="M8 1.5L9.4 6.2L14 4.8L10.3 8L14 11.2L9.4 9.8L8 14.5L6.6 9.8L2 11.2L5.7 8L2 4.8L6.6 6.2L8 1.5Z" fill="currentColor"/></svg>'
+      };
+
       function provBadge(p) {
         var cls = 'b-' + p;
         var label = PROV_NAMES[p] || p;
-        return '<span class="badge ' + cls + '">' + esc(label) + '</span>';
+        var icon = PROV_ICONS[p] || '';
+        return '<span class="badge ' + cls + '">' + icon + '<span>' + esc(label) + '</span></span>';
+      }
+
+      function stripNoiseTags(text) {
+        if (!text) return '';
+        return String(text)
+          .replace(/<ADDITIONAL_METADATA>[\\s\\S]*?<\\/ADDITIONAL_METADATA>/gi, '')
+          .replace(/<USER_SETTINGS_CHANGE>[\\s\\S]*?<\\/USER_SETTINGS_CHANGE>/gi, '')
+          .replace(/<\\/?USER_REQUEST>/gi, '')
+          .trim();
+      }
+
+      function formatInlineMd(escaped) {
+        var bt = String.fromCharCode(96);
+        var out = escaped;
+        out = out.replace(new RegExp(bt + '([^' + bt + ']+)' + bt, 'g'), '<code class="md-inline-code">$1</code>');
+        out = out.replace(/\\*\\*([^*]+)\\*\\*/g, '<strong>$1</strong>');
+        out = out.replace(/(^|[^*])\\*([^*\\n]+)\\*/g, '$1<em>$2</em>');
+        out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+        out = out.replace(/\\[([^\\]]+)\\]\\((https?:\\/\\/[^)\\s]+|file:\\/\\/\\/[^)\\s]+)\\)/g, function (_m, label, url) {
+          var targetAttr = url.indexOf('http') === 0 ? ' target="_blank" rel="noopener noreferrer"' : '';
+          return '<a class="md-link" href="' + url + '"' + targetAttr + '>' + label + '</a>';
+        });
+        return out;
+      }
+
+      function renderMarkdown(rawText) {
+        var src = state.cleanMode ? stripNoiseTags(rawText) : String(rawText || '');
+        if (!src) return '';
+        var bt3 = String.fromCharCode(96, 96, 96);
+        var parts = src.split(bt3);
+        var html = [];
+        for (var i = 0; i < parts.length; i++) {
+          if (i % 2 === 1) {
+            var block = parts[i];
+            var nl = block.indexOf('\\n');
+            var lang = '';
+            var codeBody = block;
+            if (nl !== -1 && /^[a-zA-Z0-9_+-]{1,24}$/.test(block.slice(0, nl).trim())) {
+              lang = block.slice(0, nl).trim();
+              codeBody = block.slice(nl + 1);
+            }
+            var idx = (window.__memmixCodeBlocks = window.__memmixCodeBlocks || []).push(codeBody.replace(/\\n$/, '')) - 1;
+            html.push(
+              '<div class="md-code-wrap">' +
+                '<div class="md-code-head"><span>' + esc(lang || 'code') + '</span><button class="tab-btn" onclick="window.__copyCode(' + idx + ')">Copy</button></div>' +
+                '<pre class="md-code-pre">' + esc(codeBody.replace(/\\n$/, '')) + '</pre>' +
+              '</div>'
+            );
+          } else {
+            var lines = parts[i].split(/\\r?\\n/);
+            var inUl = false;
+            var inOl = false;
+            var paraBuf = [];
+            var flushPara = function () {
+              if (paraBuf.length) {
+                html.push('<p class="md-p">' + paraBuf.join('<br/>') + '</p>');
+                paraBuf = [];
+              }
+            };
+            var closeLists = function () {
+              if (inUl) { html.push('</ul>'); inUl = false; }
+              if (inOl) { html.push('</ol>'); inOl = false; }
+            };
+            for (var j = 0; j < lines.length; j++) {
+              var rawLn = lines[j];
+              var trimmed = rawLn.trim();
+              if (!trimmed) { flushPara(); closeLists(); continue; }
+              if (/^---+$/.test(trimmed)) { flushPara(); closeLists(); html.push('<hr class="md-hr"/>'); continue; }
+              var hm = trimmed.match(/^(#{1,4})\\s+(.+)$/);
+              if (hm) {
+                flushPara(); closeLists();
+                var lvl = hm[1].length;
+                html.push('<h' + lvl + ' class="md-h' + lvl + '">' + formatInlineMd(esc(hm[2])) + '</h' + lvl + '>');
+                continue;
+              }
+              if (/^>\\s?/.test(trimmed)) {
+                flushPara(); closeLists();
+                html.push('<div class="md-quote">' + formatInlineMd(esc(trimmed.replace(/^>\\s?/, ''))) + '</div>');
+                continue;
+              }
+              var ulm = rawLn.match(/^\\s*[-*]\\s+(.+)$/);
+              if (ulm) {
+                flushPara();
+                if (inOl) { html.push('</ol>'); inOl = false; }
+                if (!inUl) { html.push('<ul class="md-ul">'); inUl = true; }
+                html.push('<li>' + formatInlineMd(esc(ulm[1])) + '</li>');
+                continue;
+              }
+              var olm = rawLn.match(/^\\s*\\d+\\.\\s+(.+)$/);
+              if (olm) {
+                flushPara();
+                if (inUl) { html.push('</ul>'); inUl = false; }
+                if (!inOl) { html.push('<ol class="md-ol">'); inOl = true; }
+                html.push('<li>' + formatInlineMd(esc(olm[1])) + '</li>');
+                continue;
+              }
+              closeLists();
+              paraBuf.push(formatInlineMd(esc(rawLn)));
+            }
+            flushPara();
+            closeLists();
+          }
+        }
+        return html.join('');
       }
 
       function deltaTag(val, invertGood) {
@@ -344,7 +480,14 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         '</div>';
       }
 
-      function loadAll() {
+      function loadAll(opts) {
+        var fromSse = opts && opts.fromSse;
+        var prevDetail = document.querySelector('.sess-detail');
+        var prevList = document.querySelector('.sess-list');
+        var savedDetailTop = prevDetail ? prevDetail.scrollTop : null;
+        var savedDetailNearBottom = prevDetail ? (prevDetail.scrollHeight - prevDetail.scrollTop - prevDetail.clientHeight) < 80 : false;
+        var savedListTop = prevList ? prevList.scrollTop : null;
+
         return Promise.all([
           api('/api/overview?range=' + encodeURIComponent(state.range)),
           api('/api/sessions'),
@@ -370,7 +513,23 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
           if (!state.selectedSessionId && state.sessions.length > 0) {
             state.selectedSessionId = state.sessions[0].id;
           }
+          if (fromSse && state.view === 'sessions') {
+            var listEl = document.querySelector('.sess-list-items');
+            if (listEl) {
+              listEl.innerHTML = renderSessionListItems();
+            }
+            if (prevList && savedListTop !== null) prevList.scrollTop = savedListTop;
+            return;
+          }
           render();
+          if (state.view === 'sessions') {
+            var newDetail = document.querySelector('.sess-detail');
+            var newList = document.querySelector('.sess-list');
+            if (newList && savedListTop !== null) newList.scrollTop = savedListTop;
+            if (newDetail && savedDetailTop !== null) {
+              newDetail.scrollTop = savedDetailNearBottom ? newDetail.scrollHeight : savedDetailTop;
+            }
+          }
         }).catch(function (err) {
           document.getElementById('content').innerHTML = '<div class="card" style="color:#f43f5e;">Failed to load local data: ' + esc(err.message) + '</div>';
         });
@@ -400,7 +559,12 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         render();
       }
 
-      function openSession(id) {
+      function openSession(id, opts) {
+        var stayAtPos = opts && opts.preserveScroll;
+        var prevDetail = document.querySelector('.sess-detail');
+        var prevList = document.querySelector('.sess-list');
+        var savedListTop = prevList ? prevList.scrollTop : 0;
+        var savedDetailTop = prevDetail ? prevDetail.scrollTop : 0;
         state.selectedSessionId = id;
         state.view = 'sessions';
         document.getElementById('view-title').textContent = 'Sessions & Handoff';
@@ -409,7 +573,14 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         });
         api('/api/sessions/' + encodeURIComponent(id)).then(function (d) {
           state.detail = d;
+          window.__memmixCodeBlocks = [];
           render();
+          var nl = document.querySelector('.sess-list');
+          if (nl) nl.scrollTop = savedListTop;
+          var nd = document.querySelector('.sess-detail');
+          if (nd) {
+            nd.scrollTop = stayAtPos ? savedDetailTop : nd.scrollHeight;
+          }
         }).catch(function (err) { toast('Load failed: ' + err.message); });
       }
 
@@ -685,29 +856,44 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
           '</div>';
       }
 
-      function renderSessions() {
+      function renderSessionListItems() {
         var q = state.sessionSearch.trim().toLowerCase();
         var filtered = (state.sessions || []).filter(function (s) {
           if (state.providerFilter !== 'all' && s.provider !== state.providerFilter) return false;
           if (q && (s.title + ' ' + (s.projectPath || '') + ' ' + s.externalId).toLowerCase().indexOf(q) === -1) return false;
           return true;
         });
+        return filtered.map(function (s) {
+          var act = state.selectedSessionId === s.id ? 'active' : '';
+          var icon = PROV_ICONS[s.provider] || '';
+          var colorCls = 'b-' + s.provider;
+          return '<button class="sess-item ' + act + '" onclick="window.__openSess(&#39;' + esc(s.id) + '&#39;)">' +
+            '<div class="row" style="gap:6px; flex-wrap:nowrap;">' +
+              '<span class="badge ' + colorCls + '" style="padding:1px 5px; font-size:9.5px;">' + icon + '<span>' + esc(PROV_NAMES[s.provider] || s.provider) + '</span></span>' +
+              '<span class="mono" style="font-size:9.5px; color:var(--dim); white-space:nowrap;">' + relTime(s.lastMessageAt) + '</span>' +
+            '</div>' +
+            '<div class="sess-title-clamp" title="' + esc(s.title) + '">' + esc(s.title) + '</div>' +
+            '<div class="mono" style="font-size:9.5px; color:var(--dim); margin-top:2px;">' + s.userPromptCount + 'p · ' + fmtTok(s.totalInputTokens + s.totalOutputTokens) + ' tok</div>' +
+          '</button>';
+        }).join('');
+      }
 
+      function renderSessions() {
         var d = state.detail;
-        var detailHtml = '<div class="sess-detail"><div class="card">Select a session from the left to inspect, view diffs, or hand off.</div></div>';
+        var detailHtml = '<div class="sess-detail-wrap"><div class="sess-detail"><div class="card">Select a session from the left to inspect, view diffs, or hand off.</div></div></div>';
         if (d && d.session) {
           var s = d.session;
           var sum = d.summary || {};
           var compactions = (d.messages || []).filter(function (m) { return m.role === 'system' && (m.content || '').indexOf('[Compaction Summary]') === 0; });
           var latestCompaction = compactions.length ? compactions[compactions.length - 1] : null;
-          var userPrompts = (d.messages || []).filter(function (m) { return m.role === 'user' && (m.content || '').trim(); });
+          var userPrompts = (d.messages || []).filter(function (m) { return m.role === 'user' && stripNoiseTags(m.content || '').trim(); });
           var visibleMsgs = (d.messages || []).filter(function (m) {
             if (!state.cleanMode) return true;
             if (m.role === 'tool' || m.role === 'system') return false;
-            return Boolean((m.content || '').trim());
+            return Boolean(stripNoiseTags(m.content || '').trim());
           });
 
-          detailHtml = '<div class="sess-detail">' +
+          detailHtml = '<div class="sess-detail-wrap"><div class="sess-detail">' +
             '<div class="card">' +
               '<div class="row">' +
                 '<div>' +
@@ -742,14 +928,14 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
             (latestCompaction
               ? '<div class="card" style="border-color:rgba(245,158,11,0.4); background:rgba(245,158,11,0.06);">' +
                   '<details><summary style="color:#f59e0b;">Latest Compaction Summary captured (' + relTime(latestCompaction.createdAt) + ') — click to expand</summary>' +
-                  '<div class="msg-body" style="margin-top:10px;">' + esc(latestCompaction.content.replace(/^\\[Compaction Summary\\]\\s*/i, '')) + '</div></details></div>'
+                  '<div class="msg-body" style="margin-top:10px;">' + renderMarkdown(latestCompaction.content.replace(/^\\[Compaction Summary\\]\\s*/i, '')) + '</div></details></div>'
               : '') +
 
             (userPrompts.length
               ? '<div class="card"><details><summary>All User Prompts (' + userPrompts.length + ') — click to jump</summary>' +
                   '<ol style="margin:10px 0 0; padding-left:18px; display:flex; flex-direction:column; gap:6px; font-size:12px; color:var(--muted);">' +
                     userPrompts.map(function (u) {
-                      var t = (u.content || '').trim().replace(/\\s+/g, ' ');
+                      var t = stripNoiseTags(u.content || '').replace(/\\s+/g, ' ');
                       return '<li><a href="#msg-' + esc(u.id) + '" style="color:#f59e0b;">' + esc(t.slice(0, 220)) + (t.length > 220 ? '...' : '') + '</a></li>';
                     }).join('') +
                   '</ol></details></div>'
@@ -761,7 +947,7 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
                 '<div class="row"><span class="mono" style="font-size:10.5px; font-weight:700;">' + esc(m.role.toUpperCase()) + (m.model ? ' · ' + esc(m.model) : '') + '</span>' +
                 '<span class="mono" style="font-size:10px; color:var(--dim);">' + esc(new Date(m.createdAt).toLocaleString()) + '</span></div>' +
                 (!state.cleanMode && m.thinking ? '<details style="margin-top:8px;"><summary>Thinking</summary><div class="code-box" style="margin-top:6px;">' + esc(m.thinking) + '</div></details>' : '') +
-                (m.content ? '<div class="msg-body">' + esc(m.content) + '</div>' : '') +
+                (m.content ? '<div class="msg-body">' + renderMarkdown(m.content) + '</div>' : '') +
                 (!state.cleanMode && m.toolCalls && m.toolCalls.length
                   ? m.toolCalls.map(function (tc) {
                       var isEdit = /edit|write|patch|replace/i.test(tc.name || '');
@@ -773,7 +959,12 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
                   : '') +
               '</article>';
             }).join('') +
-          '</div>';
+            '<div class="jump-bar">' +
+              '<button class="btn" style="padding:4px 8px; font-size:11px;" onclick="window.__scrollChat(&#39;top&#39;)">↑ Top</button>' +
+              '<button class="btn" style="padding:4px 8px; font-size:11px;" onclick="window.__scrollChat(&#39;bottom&#39;)">↓ Latest</button>' +
+              '<button class="btn" style="padding:4px 8px; font-size:11px;" onclick="window.__refreshCurrentChat()">↻ Refresh</button>' +
+            '</div>' +
+          '</div></div>';
         }
 
         var provButtons = [
@@ -783,24 +974,15 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
 
         return '<div class="split-sessions">' +
           '<aside class="sess-list">' +
-            '<div style="padding:10px; border-bottom:1px solid var(--border); display:flex; flex-direction:column; gap:8px;">' +
-              '<input id="sess-filter-q" value="' + esc(state.sessionSearch) + '" placeholder="Filter sessions..." style="width:100%; background:var(--bg); border:1px solid var(--border); padding:6px 9px; font-family:var(--mono); font-size:11.5px; outline:none;" />' +
+            '<div style="padding:8px; border-bottom:1px solid var(--border); display:flex; flex-direction:column; gap:6px; position:sticky; top:0; background:var(--panel); z-index:5;">' +
+              '<input id="sess-filter-q" value="' + esc(state.sessionSearch) + '" placeholder="Filter sessions..." style="width:100%; background:var(--bg); border:1px solid var(--border); padding:5px 8px; font-family:var(--mono); font-size:11px; outline:none;" />' +
               '<div class="tabs" style="width:100%;">' +
                 provButtons.map(function (p) {
                   return '<button class="tab-btn ' + (state.providerFilter === p[0] ? 'active' : '') + '" onclick="window.__setProv(&#39;' + p[0] + '&#39;)">' + p[1] + '</button>';
                 }).join('') +
               '</div>' +
             '</div>' +
-            '<div>' +
-              filtered.map(function (s) {
-                var act = state.selectedSessionId === s.id ? 'active' : '';
-                return '<button class="sess-item ' + act + '" onclick="window.__openSess(&#39;' + esc(s.id) + '&#39;)">' +
-                  '<div class="row">' + provBadge(s.provider) + '<span class="mono" style="font-size:10px; color:var(--dim);">' + relTime(s.lastMessageAt) + '</span></div>' +
-                  '<div style="font-weight:600; margin-top:5px; line-height:1.35;">' + esc(s.title) + '</div>' +
-                  '<div class="mono" style="font-size:10px; color:var(--dim); margin-top:4px;">' + s.userPromptCount + ' prompts · ' + fmtTok(s.totalInputTokens + s.totalOutputTokens) + ' tok</div>' +
-                '</button>';
-              }).join('') +
-            '</div>' +
+            '<div class="sess-list-items">' + renderSessionListItems() + '</div>' +
           '</aside>' +
           detailHtml +
         '</div>';
@@ -1016,6 +1198,18 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
       }
 
       window.__setView = setView;
+      window.__copyCode = function (idx) {
+        var list = window.__memmixCodeBlocks || [];
+        if (list[idx] !== undefined) copyText(list[idx], 'Copied code snippet!');
+      };
+      window.__scrollChat = function (dir) {
+        var el = document.querySelector('.sess-detail');
+        if (!el) return;
+        el.scrollTop = dir === 'top' ? 0 : el.scrollHeight;
+      };
+      window.__refreshCurrentChat = function () {
+        if (state.selectedSessionId) openSession(state.selectedSessionId, { preserveScroll: false });
+      };
       window.__setRange = function (r) { state.range = r; loadAll(); };
       window.__setSpendTab = function (t) { state.spendTab = t; render(); };
       window.__setProv = function (p) { state.providerFilter = p; render(); };
@@ -1023,7 +1217,14 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
       window.__openSess = openSession;
       window.__triggerSync = triggerSync;
       window.__verifyVault = verifyVaultNow;
-      window.__toggleClean = function () { state.cleanMode = !state.cleanMode; render(); };
+      window.__toggleClean = function () {
+        var el = document.querySelector('.sess-detail');
+        var top = el ? el.scrollTop : 0;
+        state.cleanMode = !state.cleanMode;
+        render();
+        var el2 = document.querySelector('.sess-detail');
+        if (el2) el2.scrollTop = top;
+      };
       window.__copyHandoff = function () {
         if (state.detail && state.detail.handoffMarkdown) copyText(state.detail.handoffMarkdown, 'Copied clean handoff Markdown!');
       };
@@ -1148,7 +1349,7 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
       if (window.EventSource) {
         try {
           var es = new EventSource('/api/events');
-          es.addEventListener('update', function () { loadAll(); });
+          es.addEventListener('update', function () { loadAll({ fromSse: true }); });
           es.onerror = function () {
             var b = document.getElementById('sse-badge');
             if (b) b.innerHTML = '<span class="dot" style="background:#f59e0b;"></span> Reconnecting';
