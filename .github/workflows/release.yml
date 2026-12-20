@@ -1,0 +1,232 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/**'
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      release_type:
+        description: 'Release type to trigger'
+        required: true
+        type: choice
+        default: 'patch'
+        options:
+          - patch
+          - minor
+          - major
+          - beta
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  beta-release:
+    name: Publish Beta (main push or manual beta)
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[skip ci]')) ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.release_type == 'beta')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          registry-url: 'https://registry.npmjs.org'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install & build monorepo
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @memmix/core build
+          pnpm --filter memmix build
+
+      - name: Compute beta versions
+        id: ver
+        run: |
+          BASE_VER=$(node -p "require('./packages/cli/package.json').version")
+          NPM_BETA="${BASE_VER}-beta.${{ github.run_number }}"
+          PY_DEV="${BASE_VER}.dev${{ github.run_number }}"
+          echo "npm_ver=${NPM_BETA}" >> "$GITHUB_OUTPUT"
+          echo "py_ver=${PY_DEV}" >> "$GITHUB_OUTPUT"
+          echo "Publishing npm=${NPM_BETA} (tag: beta) and PyPI=${PY_DEV}"
+
+      - name: Stamp beta versions (workspace only, not committed)
+        run: |
+          node -e "
+            const fs = require('fs');
+            const pkgPath = 'packages/cli/package.json';
+            const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+            pkg.version = '${{ steps.ver.outputs.npm_ver }}';
+            fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
+
+            const binPath = 'packages/cli/src/bin.ts';
+            fs.writeFileSync(binPath, fs.readFileSync(binPath, 'utf8').replace(/\.version\('[^']+'\)/, \".version('${{ steps.ver.outputs.npm_ver }}')\"));
+
+            const pyToml = 'packages/python/pyproject.toml';
+            fs.writeFileSync(pyToml, fs.readFileSync(pyToml, 'utf8').replace(/^version\s*=\s*\"[^\"]+\"/m, 'version = \"${{ steps.ver.outputs.py_ver }}\"'));
+
+            const pyInit = 'packages/python/src/memmix/__init__.py';
+            fs.writeFileSync(pyInit, fs.readFileSync(pyInit, 'utf8').replace(/__version__\s*=\s*\"[^\"]+\"/, '__version__ = \"${{ steps.ver.outputs.py_ver }}\"'));
+          "
+          pnpm --filter memmix build
+
+      - name: Publish npm beta (`@beta`)
+        if: ${{ env.NODE_AUTH_TOKEN != '' }}
+        working-directory: packages/cli
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: pnpm publish --tag beta --access public --no-git-checks
+
+      - name: Build & publish PyPI dev prerelease
+        if: ${{ env.TWINE_PASSWORD != '' }}
+        working-directory: packages/python
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+        run: |
+          python -m pip install --upgrade build twine
+          rm -rf dist build src/*.egg-info
+          python -m build
+          python -m twine upload --skip-existing dist/*
+
+  bump-and-tag:
+    name: Bump Version, Tag & Push (Manual Stable Release)
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.release_type != 'beta'
+    runs-on: ubuntu-latest
+    outputs:
+      new_version: ${{ steps.bump.outputs.new_version }}
+      tag: ${{ steps.bump.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Bump version in all 5 files
+        id: bump
+        run: |
+          TYPE="${{ github.event.inputs.release_type }}"
+          NEW_VER=$(node -e "
+            const fs = require('fs');
+            const pkgPath = 'packages/cli/package.json';
+            const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+            let [maj, min, pat] = pkg.version.split('-')[0].split('.').map(Number);
+            const t = '${TYPE}';
+            if (t === 'major') { maj++; min = 0; pat = 0; }
+            else if (t === 'minor') { min++; pat = 0; }
+            else { pat++; }
+            const next = maj + '.' + min + '.' + pat;
+
+            pkg.version = next;
+            fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
+
+            const binPath = 'packages/cli/src/bin.ts';
+            fs.writeFileSync(binPath, fs.readFileSync(binPath, 'utf8').replace(/\.version\('[^']+'\)/, \".version('\" + next + \"')\"));
+
+            const pyToml = 'packages/python/pyproject.toml';
+            fs.writeFileSync(pyToml, fs.readFileSync(pyToml, 'utf8').replace(/^version\s*=\s*\"[^\"]+\"/m, 'version = \"' + next + '\"'));
+
+            const pyInit = 'packages/python/src/memmix/__init__.py';
+            fs.writeFileSync(pyInit, fs.readFileSync(pyInit, 'utf8').replace(/__version__\s*=\s*\"[^\"]+\"/, '__version__ = \"' + next + '\"'));
+
+            const landing = 'apps/web/src/components/LandingPage.tsx';
+            fs.writeFileSync(landing, fs.readFileSync(landing, 'utf8').replace(/softwareVersion:\s*'[^']+'/, \"softwareVersion: '\" + next + \"'\"));
+
+            process.stdout.write(next);
+          ")
+          echo "new_version=${NEW_VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${NEW_VER}" >> "$GITHUB_OUTPUT"
+          echo "Bumped to v${NEW_VER}"
+
+      - name: Commit bump & push tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add packages/cli/package.json packages/cli/src/bin.ts packages/python/pyproject.toml packages/python/src/memmix/__init__.py apps/web/src/components/LandingPage.tsx
+          git commit -m "chore: release ${{ steps.bump.outputs.tag }} [skip ci]"
+          git tag "${{ steps.bump.outputs.tag }}"
+          git push origin main --tags
+
+  stable-release:
+    name: Publish Stable (npm + PyPI + GitHub Release)
+    needs: bump-and-tag
+    if: >-
+      always() &&
+      (
+        (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.release_type != 'beta' && needs.bump-and-tag.result == 'success')
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.bump-and-tag.outputs.tag || github.ref_name }}
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          registry-url: 'https://registry.npmjs.org'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install, build & test
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @memmix/core build
+          pnpm --filter memmix build
+          pnpm --filter @memmix/core test
+          python -m pip install -e "packages/python[dev]"
+          python -m pytest packages/python/tests
+
+      - name: Publish npm (`latest`)
+        working-directory: packages/cli
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: pnpm publish --access public --no-git-checks
+
+      - name: Build & publish PyPI (`latest`)
+        working-directory: packages/python
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+        run: |
+          python -m pip install --upgrade build twine
+          rm -rf dist build src/*.egg-info
+          python -m build
+          python -m twine upload --skip-existing dist/*
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.bump-and-tag.outputs.tag || github.ref_name }}
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            packages/python/dist/*
