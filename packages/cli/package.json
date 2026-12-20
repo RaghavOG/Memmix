@@ -1,7 +1,8 @@
 {
   "name": "memmix",
   "version": "0.2.1",
-  "description": "Memmix CLI — Collect, redact, and sync AI coding chats from Antigravity, Claude Code, and Codex to your GitHub repo or database.",
+  "description": "Local-first archive, SQLite FTS5 search, SHA-256 vault & cross-agent handoff for Antigravity, Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI & ChatGPT/Claude.ai exports. Run `npx memmix serve` or sync to GitHub, MongoDB, or PostgreSQL.",
+  "homepage": "https://memmix.raghavsingla.tech",
   "type": "module",
   "bin": {
     "memmix": "./dist/bin.js"
@@ -16,7 +17,14 @@
     "claude-code",
     "codex",
     "antigravity",
+    "cursor",
+    "gemini-cli",
+    "copilot-cli",
+    "chatgpt",
+    "sqlite-fts5",
     "chat-sync",
+    "chat-handoff",
+    "local-first",
     "cli",
     "memmix"
   ],
