@@ -1,12 +1,18 @@
 # Memmix
 
+[![npm version](https://img.shields.io/npm/v/memmix?color=cb3837&label=npm)](https://www.npmjs.com/package/memmix)
+[![PyPI version](https://img.shields.io/pypi/v/memmix?color=3775a9&label=pypi)](https://pypi.org/project/memmix/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-f59e0b)](LICENSE)
+
 **One home for all your AI coding conversations.**
 
 Memmix collects conversations from AI coding tools across all your laptops and accounts, redacts sensitive secrets locally, indexes them in **persistent SQLite FTS5** for `<1ms` search, archives immutable **SHA-256 checksummed snapshots**, and syncs them to **your own storage**—a private GitHub repository, your own MongoDB/PostgreSQL database, or both.
 
 > **Your conversations, your storage, your control.** Memmix never hosts your chats or stores your database credentials on a third-party platform.
 >
-> Website: https://memmix.raghavsingla.tech · Docs: https://memmix.raghavsingla.tech/docs · Agent setup guide: https://memmix.raghavsingla.tech/llms.txt
+> **Packages:** [npm (`memmix`)](https://www.npmjs.com/package/memmix) · [PyPI (`memmix`)](https://pypi.org/project/memmix/)
+>
+> **Links:** [Website](https://memmix.raghavsingla.tech) · [Docs](https://memmix.raghavsingla.tech/docs) · [Agent setup guide (`/llms.txt`)](https://memmix.raghavsingla.tech/llms.txt)
 
 ---
 

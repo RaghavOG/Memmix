@@ -1,6 +1,12 @@
 # memmix
 
+[![npm version](https://img.shields.io/npm/v/memmix?color=cb3837&label=npm)](https://www.npmjs.com/package/memmix)
+[![PyPI version](https://img.shields.io/pypi/v/memmix?color=3775a9&label=pypi)](https://pypi.org/project/memmix/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-f59e0b)](LICENSE)
+
 **One home for all your AI coding conversations.**
+
+[npm (`memmix`)](https://www.npmjs.com/package/memmix) · [PyPI (`memmix`)](https://pypi.org/project/memmix/) · [Website](https://memmix.raghavsingla.tech) · [Docs](https://memmix.raghavsingla.tech/docs)
 
 `memmix` is a Node.js CLI that collects conversations from **Antigravity**, **Claude Code**, and **OpenAI Codex** across multiple laptops and accounts, redacts secrets locally, normalizes them into one schema, and syncs them to **your own storage** (private GitHub repo, MongoDB, PostgreSQL/Supabase/Neon, or both).
 
