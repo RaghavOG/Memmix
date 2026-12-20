@@ -44,7 +44,6 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-          registry-url: 'https://registry.npmjs.org'
 
       - uses: actions/setup-python@v5
         with:
@@ -90,7 +89,9 @@ jobs:
         working-directory: packages/cli
         run: |
           npm install -g npm@latest
-          pnpm publish --tag beta --access public --no-git-checks --provenance
+          rm -f memmix-*.tgz
+          pnpm pack
+          npm publish memmix-*.tgz --tag beta --access public --provenance
 
       - name: Build & publish PyPI dev prerelease
         if: ${{ env.TWINE_PASSWORD != '' }}
@@ -189,7 +190,6 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-          registry-url: 'https://registry.npmjs.org'
 
       - uses: actions/setup-python@v5
         with:
@@ -208,7 +208,9 @@ jobs:
         working-directory: packages/cli
         run: |
           npm install -g npm@latest
-          pnpm publish --access public --no-git-checks --provenance
+          rm -f memmix-*.tgz
+          pnpm pack
+          npm publish memmix-*.tgz --access public --provenance
 
       - name: Build & publish PyPI (`latest`)
         working-directory: packages/python
