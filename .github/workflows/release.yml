@@ -89,7 +89,7 @@ jobs:
           npm install -g npm@latest
           rm -f memmix-*.tgz
           pnpm pack
-          npm publish memmix-*.tgz --tag beta --access public --provenance
+          npm publish memmix-*.tgz --tag beta --access public --provenance=false
 
       - name: Build & publish PyPI dev prerelease
         if: ${{ env.TWINE_PASSWORD != '' }}
@@ -208,7 +208,7 @@ jobs:
           npm install -g npm@latest
           rm -f memmix-*.tgz
           pnpm pack
-          npm publish memmix-*.tgz --access public --provenance
+          npm publish memmix-*.tgz --access public --provenance=false
 
       - name: Build & publish PyPI (`latest`)
         working-directory: packages/python
