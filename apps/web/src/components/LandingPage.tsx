@@ -116,7 +116,7 @@ const LANDING_JSON_LD = {
       operatingSystem: 'Windows, macOS, Linux',
       url: 'https://memmix.raghavsingla.tech',
       downloadUrl: 'https://www.npmjs.com/package/memmix',
-      softwareVersion: '0.2.1',
+      softwareVersion: '0.2.2',
       offers: {
         '@type': 'Offer',
         price: '0',

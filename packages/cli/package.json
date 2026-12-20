@@ -1,6 +1,6 @@
 {
   "name": "memmix",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Local-first archive, SQLite FTS5 search, SHA-256 vault & cross-agent handoff for Antigravity, Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI & ChatGPT/Claude.ai exports. Run `npx memmix serve` or sync to GitHub, MongoDB, or PostgreSQL.",
   "homepage": "https://memmix.raghavsingla.tech",
   "type": "module",

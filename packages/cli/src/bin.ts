@@ -20,7 +20,7 @@ const program = new Command();
 program
   .name('memmix')
   .description('Memmix — Collect, redact, and sync AI coding conversations across devices to your own storage.')
-  .version('0.2.1');
+  .version('0.2.2');
 
 program
   .command('init')

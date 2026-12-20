@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "memmix"
-version = "0.2.1"
+version = "0.2.2"
 description = "Local-first archive, SQLite FTS5 search, SHA-256 vault & cross-agent handoff for Antigravity, Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI & ChatGPT/Claude.ai exports. Run `memmix-py serve` or sync to GitHub, MongoDB, or PostgreSQL."
 readme = "README.md"
 requires-python = ">=3.10"
