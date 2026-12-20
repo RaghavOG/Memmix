@@ -86,12 +86,11 @@ jobs:
           "
           pnpm --filter memmix build
 
-      - name: Publish npm beta (`@beta`)
-        if: ${{ env.NODE_AUTH_TOKEN != '' }}
+      - name: Publish npm beta (`@beta`) via Trusted Publishing (OIDC)
         working-directory: packages/cli
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: pnpm publish --tag beta --access public --no-git-checks
+        run: |
+          npm install -g npm@latest
+          pnpm publish --tag beta --access public --no-git-checks --provenance
 
       - name: Build & publish PyPI dev prerelease
         if: ${{ env.TWINE_PASSWORD != '' }}
@@ -205,11 +204,11 @@ jobs:
           python -m pip install -e "packages/python[dev]"
           python -m pytest packages/python/tests
 
-      - name: Publish npm (`latest`)
+      - name: Publish npm (`latest`) via Trusted Publishing (OIDC)
         working-directory: packages/cli
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: pnpm publish --access public --no-git-checks
+        run: |
+          npm install -g npm@latest
+          pnpm publish --access public --no-git-checks --provenance
 
       - name: Build & publish PyPI (`latest`)
         working-directory: packages/python
