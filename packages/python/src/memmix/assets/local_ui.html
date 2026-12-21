@@ -336,7 +336,7 @@
             var idx = (window.__memmixCodeBlocks = window.__memmixCodeBlocks || []).push(codeBody.replace(/\n$/, '')) - 1;
             html.push(
               '<div class="md-code-wrap">' +
-                '<div class="md-code-head"><span>' + esc(lang || 'code') + '</span><button class="tab-btn" onclick="window.__copyCode(' + idx + ')">Copy</button></div>' +
+                '<div class="md-code-head"><span>' + esc(lang || 'code') + '</span><button class="tab-btn" data-action="copyCode" data-arg="' + idx + '">Copy</button></div>' +
                 '<pre class="md-code-pre">' + esc(codeBody.replace(/\n$/, '')) + '</pre>' +
               '</div>'
             );
@@ -413,8 +413,37 @@
         window.__memmixToast = setTimeout(function () { el.style.display = 'none'; }, 3000);
       }
 
+      var MEMMIX_TOKEN = (function () {
+        var m = document.querySelector('meta[name="memmix-token"]');
+        return m ? m.getAttribute('content') || '' : '';
+      })();
+
+      // Single fetch wrapper: every request to the local server carries the per-launch token.
+      function memmixFetch(path, opts) {
+        opts = opts || {};
+        var headers = {};
+        var src = opts.headers || {};
+        Object.keys(src).forEach(function (k) { headers[k] = src[k]; });
+        headers['X-Memmix-Token'] = MEMMIX_TOKEN;
+        var method = String(opts.method || 'GET').toUpperCase();
+        var merged = {};
+        Object.keys(opts).forEach(function (k) { merged[k] = opts[k]; });
+        if (method !== 'GET' && method !== 'HEAD') {
+          if (!Object.keys(headers).some(function (k) { return k.toLowerCase() === 'content-type'; })) {
+            headers['Content-Type'] = 'application/json';
+          }
+          if (merged.body == null) merged.body = '{}';
+        }
+        merged.headers = headers;
+        return fetch(path, merged);
+      }
+
+      function artifactUrl(filePath) {
+        return '/api/artifact?path=' + encodeURIComponent(filePath) + '&token=' + encodeURIComponent(MEMMIX_TOKEN);
+      }
+
       function api(path, opts) {
-        return fetch(path, opts).then(function (r) {
+        return memmixFetch(path, opts).then(function (r) {
           return r.json().then(function (d) {
             if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
             return d;
@@ -613,7 +642,7 @@
             '<div><div class="label">Agent CLI</div><select id="ns-prov" class="btn" style="width:100%; margin-top:4px;"><option value="claude-code">Claude Code (claude -p)</option><option value="codex">OpenAI Codex (codex exec)</option></select></div>' +
             '<div><div class="label">Workspace Directory</div><input id="ns-cwd" placeholder="Leave blank for current directory..." style="width:100%; background:var(--bg); border:1px solid var(--border-hi); padding:7px 10px; margin-top:4px; font-family:var(--mono); font-size:12px;" /></div>' +
             '<div><div class="label">Initial Prompt</div><textarea id="ns-prompt" rows="4" placeholder="Describe the task to start a new AI coding session..." style="width:100%; background:var(--bg); border:1px solid var(--border-hi); padding:8px 10px; margin-top:4px; font-size:12.5px;"></textarea></div>' +
-            '<div class="row" style="justify-content:flex-end;"><button class="btn" onclick="window.__closeModal()">Cancel</button><button id="ns-go" class="btn btn-primary" onclick="window.__submitNewSession()">Launch Session</button></div>' +
+            '<div class="row" style="justify-content:flex-end;"><button class="btn" data-action="closeModal">Cancel</button><button id="ns-go" class="btn btn-primary" data-action="submitNewSession">Launch Session</button></div>' +
           '</div>';
         showModal('Start New Local Session', html);
       }
@@ -630,7 +659,7 @@
             '<div><span class="label">Target File</span><div class="code-box" style="margin-top:4px;">' + esc(res.targetFilePath) + '</div></div>' +
             '<div><span class="label">Portable Handoff Markdown</span><div class="code-box" style="margin-top:4px;">' + esc(res.handoffMarkdownPath) + '</div></div>' +
             (res.resumeCommand
-              ? '<div><span class="label">Run in Terminal</span><div class="row" style="margin-top:4px;"><div class="code-box" style="flex:1;">' + esc(res.resumeCommand) + '</div><button class="btn btn-primary" onclick="window.__memmixCopyCmd()">Copy Command</button></div></div>'
+              ? '<div><span class="label">Run in Terminal</span><div class="row" style="margin-top:4px;"><div class="code-box" style="flex:1;">' + esc(res.resumeCommand) + '</div><button class="btn btn-primary" data-action="memmixCopyCmd">Copy Command</button></div></div>'
               : '<div><span class="label">Next Step</span><p style="color:var(--muted); margin:4px 0;">Open Antigravity in that workspace and paste the prompt below.</p></div>') +
             '<div><span class="label">Continuation Prompt</span><div class="code-box" style="margin-top:4px;">' + esc(res.promptText) + '</div></div>' +
             '</div>'
@@ -653,7 +682,8 @@
         }).then(function (r) {
           toast('Claude Code responded');
           if (inp) inp.value = '';
-          openSession(sessionId);
+          // Open the transcript that actually got the reply (Claude may write it under another id).
+          openSession(r.sessionId || sessionId);
           showModal('Claude Code Reply', '<div class="code-box">' + esc(r.output || 'Completed.') + '</div>');
         }).catch(function (e) {
           toast('Prompt failed: ' + e.message);
@@ -666,11 +696,11 @@
         var root = document.getElementById('modal-root');
         root.style.display = 'block';
         root.innerHTML =
-          '<div class="modal-backdrop" onclick="if(event.target===this) window.__closeModal()">' +
+          '<div class="modal-backdrop" data-action="backdrop">' +
           '<div class="modal">' +
           '<div class="row" style="border-bottom:1px solid var(--border); padding-bottom:10px; margin-bottom:12px;">' +
           '<strong style="font-size:14px;">' + esc(title) + '</strong>' +
-          '<button class="btn" onclick="window.__closeModal()">Close</button>' +
+          '<button class="btn" data-action="closeModal">Close</button>' +
           '</div>' + html + '</div></div>';
       }
       window.__closeModal = function () { document.getElementById('modal-root').style.display = 'none'; };
@@ -704,7 +734,7 @@
           })).filter(function (it) { return !q || it.label.toLowerCase().indexOf(q) !== -1; });
           window.__palActions = items.map(function (it) { return it.action; });
           document.getElementById('pal-list').innerHTML = items.map(function (it, idx) {
-            return '<button class="btn" style="justify-content:flex-start; width:100%;" onclick="window.__palActions[' + idx + ']()">' + esc(it.label) + '</button>';
+            return '<button class="btn" style="justify-content:flex-start; width:100%;" data-action="palAction" data-arg="' + idx + '">' + esc(it.label) + '</button>';
           }).join('');
         }
         inp.addEventListener('input', drawPal);
@@ -734,7 +764,7 @@
             '<div><div class="label">Local Workspace · ' + esc(o.deviceId) + '</div><div style="font-size:12px; color:var(--muted); margin-top:2px;">What is running, what you did, and what it cost</div></div>' +
             '<div class="tabs">' +
               [['1', 'Today'], ['7', '7 days'], ['30', '30 days'], ['all', 'All time']].map(function (t) {
-                return '<button class="tab-btn ' + (state.range === t[0] ? 'active' : '') + '" onclick="window.__setRange(&#39;' + t[0] + '&#39;)">' + t[1] + '</button>';
+                return '<button class="tab-btn ' + (state.range === t[0] ? 'active' : '') + '" data-action="setRange" data-arg="' + esc(t[0]) + '">' + t[1] + '</button>';
               }).join('') +
             '</div>' +
           '</div>' +
@@ -747,7 +777,7 @@
                 : s.isLive
                   ? '<span class="badge b-live"><span class="dot"></span> running</span>'
                   : '<span class="mono" style="font-size:10px; color:var(--dim);">' + relTime(s.lastMessageAt) + '</span>';
-              return '<div class="card card-click" onclick="window.__openSess(&#39;' + esc(s.id) + '&#39;)">' +
+              return '<div class="card card-click" data-action="openSess" data-arg="' + esc(s.id) + '">' +
                 '<div class="row">' + provBadge(s.provider) + '<span class="mono" style="font-size:10px; color:var(--dim);">' + fmtDur(s.elapsedSec) + '</span></div>' +
                 '<div style="font-weight:600; margin-top:7px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + esc(s.title) + '</div>' +
                 '<div style="margin-top:4px;">' + statusChip + '</div>' +
@@ -767,10 +797,10 @@
 
           '<div class="grid cols-3" style="margin-bottom:16px;">' +
             '<div class="card">' +
-              '<div class="row" style="margin-bottom:10px;"><strong style="font-size:13px;">Continue Where You Left Off</strong><button class="btn" onclick="window.__setView(&#39;sessions&#39;)">All →</button></div>' +
+              '<div class="row" style="margin-bottom:10px;"><strong style="font-size:13px;">Continue Where You Left Off</strong><button class="btn" data-action="setView" data-arg="sessions">All →</button></div>' +
               '<div style="display:flex; flex-direction:column; gap:8px;">' +
                 (o.continueList || []).map(function (s) {
-                  return '<div class="card-click" style="border:1px solid var(--border); padding:8px 10px; background:var(--card-sub);" onclick="window.__openSess(&#39;' + esc(s.id) + '&#39;)">' +
+                  return '<div class="card-click" style="border:1px solid var(--border); padding:8px 10px; background:var(--card-sub);" data-action="openSess" data-arg="' + esc(s.id) + '">' +
                     '<div class="row">' + provBadge(s.provider) + '<span class="mono" style="font-size:10px; color:var(--dim);">' + relTime(s.lastMessageAt) + '</span></div>' +
                     '<div style="font-weight:500; margin-top:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + esc(s.title) + '</div>' +
                     '<div class="mono" style="font-size:10px; color:var(--dim); margin-top:3px;">' + s.userPromptCount + ' prompts · ' + s.messageCount + ' events' + (s.compactionCount ? ' · compacted' : '') + '</div>' +
@@ -782,9 +812,9 @@
             '<div class="card">' +
               '<div class="row" style="margin-bottom:10px;"><strong style="font-size:13px;">Est. Spend (' + fmtCost(st.estimatedCostUsd) + ')</strong>' +
                 '<div class="tabs">' +
-                  '<button class="tab-btn ' + (state.spendTab === 'model' ? 'active' : '') + '" onclick="window.__setSpendTab(&#39;model&#39;)">Model</button>' +
-                  '<button class="tab-btn ' + (state.spendTab === 'project' ? 'active' : '') + '" onclick="window.__setSpendTab(&#39;project&#39;)">Project</button>' +
-                  '<button class="tab-btn ' + (state.spendTab === 'provider' ? 'active' : '') + '" onclick="window.__setSpendTab(&#39;provider&#39;)">Tool</button>' +
+                  '<button class="tab-btn ' + (state.spendTab === 'model' ? 'active' : '') + '" data-action="setSpendTab" data-arg="model">Model</button>' +
+                  '<button class="tab-btn ' + (state.spendTab === 'project' ? 'active' : '') + '" data-action="setSpendTab" data-arg="project">Project</button>' +
+                  '<button class="tab-btn ' + (state.spendTab === 'provider' ? 'active' : '') + '" data-action="setSpendTab" data-arg="provider">Tool</button>' +
                 '</div>' +
               '</div>' +
               '<div style="display:flex; flex-direction:column; gap:10px;">' +
@@ -798,10 +828,10 @@
             '</div>' +
 
             '<div class="card">' +
-              '<div class="row" style="margin-bottom:10px;"><strong style="font-size:13px;">Needs Attention &amp; Sources</strong><button class="btn" onclick="window.__setView(&#39;vault&#39;)">Vault →</button></div>' +
+              '<div class="row" style="margin-bottom:10px;"><strong style="font-size:13px;">Needs Attention &amp; Sources</strong><button class="btn" data-action="setView" data-arg="vault">Vault →</button></div>' +
               '<div style="display:flex; flex-direction:column; gap:8px;">' +
                 (o.attention || []).slice(0, 3).map(function (a) {
-                  return '<div class="card-click" onclick="window.__setView(&#39;' + a.actionView + '&#39;)" style="border:1px solid rgba(245,158,11,0.4); background:rgba(245,158,11,0.08); padding:8px 10px;">' +
+                  return '<div class="card-click" data-action="setView" data-arg="' + esc(a.actionView) + '" style="border:1px solid rgba(245,158,11,0.4); background:rgba(245,158,11,0.08); padding:8px 10px;">' +
                     '<div style="font-size:11.5px; font-weight:600; color:#f59e0b;">' + esc(a.title) + '</div>' +
                     '<div style="font-size:11px; color:var(--muted); margin-top:2px;">' + esc(a.detail) + '</div>' +
                   '</div>';
@@ -818,7 +848,7 @@
 
           '<div class="grid cols-3">' +
             '<div class="card">' +
-              '<div class="row" style="margin-bottom:10px;"><strong style="font-size:13px;">Tools (Fail Share in Red)</strong><button class="btn" onclick="window.__setView(&#39;analytics&#39;)">All →</button></div>' +
+              '<div class="row" style="margin-bottom:10px;"><strong style="font-size:13px;">Tools (Fail Share in Red)</strong><button class="btn" data-action="setView" data-arg="analytics">All →</button></div>' +
               '<div style="display:flex; flex-direction:column; gap:9px;">' +
                 (tools.length ? tools.map(function (t) {
                   var totalW = Math.max(6, Math.round((t.count / maxTool) * 100));
@@ -843,7 +873,7 @@
             '</div>' +
 
             '<div class="card">' +
-              '<div class="row" style="margin-bottom:10px;"><strong style="font-size:13px;">Most Active Projects</strong><button class="btn" onclick="window.__setView(&#39;projects&#39;)">All →</button></div>' +
+              '<div class="row" style="margin-bottom:10px;"><strong style="font-size:13px;">Most Active Projects</strong><button class="btn" data-action="setView" data-arg="projects">All →</button></div>' +
               '<div style="display:flex; flex-direction:column; gap:7px;">' +
                 (actProjects.length ? actProjects.map(function (p) {
                   return '<div class="row mono" style="font-size:11px; border:1px solid var(--border); padding:6px 8px; background:var(--card-sub);">' +
@@ -867,7 +897,7 @@
           var act = state.selectedSessionId === s.id ? 'active' : '';
           var icon = PROV_ICONS[s.provider] || '';
           var colorCls = 'b-' + s.provider;
-          return '<button class="sess-item ' + act + '" onclick="window.__openSess(&#39;' + esc(s.id) + '&#39;)">' +
+          return '<button class="sess-item ' + act + '" data-action="openSess" data-arg="' + esc(s.id) + '">' +
             '<div class="row" style="gap:6px; flex-wrap:nowrap;">' +
               '<span class="badge ' + colorCls + '" style="padding:1px 5px; font-size:9.5px;">' + icon + '<span>' + esc(PROV_NAMES[s.provider] || s.provider) + '</span></span>' +
               '<span class="mono" style="font-size:9.5px; color:var(--dim); white-space:nowrap;">' + relTime(s.lastMessageAt) + '</span>' +
@@ -906,9 +936,9 @@
                   '<div class="mono" style="font-size:11px; color:var(--dim);">' + esc(s.projectPath || s.sourceFile) + '</div>' +
                 '</div>' +
                 '<div class="row">' +
-                  '<button class="btn" onclick="window.__toggleClean()">' + (state.cleanMode ? 'Clean View' : 'Raw + Diffs View') + '</button>' +
-                  '<button class="btn" onclick="window.__copyHandoff()">Copy Handoff .md</button>' +
-                  '<select id="handoff-target" class="btn" onchange="if(this.value){ window.__runHandoff(this.value); this.value=&#39;&#39;; }">' +
+                  '<button class="btn" data-action="toggleClean">' + (state.cleanMode ? 'Clean View' : 'Raw + Diffs View') + '</button>' +
+                  '<button class="btn" data-action="copyHandoff">Copy Handoff .md</button>' +
+                  '<select id="handoff-target" class="btn" data-change-action="runHandoff">' +
                     '<option value="">Handoff to...</option>' +
                     '<option value="claude-code">Claude Code (claude --resume)</option>' +
                     '<option value="codex">OpenAI Codex (codex resume)</option>' +
@@ -920,7 +950,7 @@
               (s.provider === 'claude-code'
                 ? '<div class="row" style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">' +
                     '<input id="follow-up-input" placeholder="Send follow-up prompt directly to this local Claude Code session..." style="flex:1; background:var(--bg); border:1px solid var(--border-hi); padding:7px 10px; font-size:12px; outline:none;" />' +
-                    '<button id="follow-up-btn" class="btn btn-primary" onclick="window.__sendPrompt()">Send to Claude</button>' +
+                    '<button id="follow-up-btn" class="btn btn-primary" data-action="sendPrompt">Send to Claude</button>' +
                   '</div>'
                 : '') +
             '</div>' +
@@ -960,9 +990,9 @@
               '</article>';
             }).join('') +
             '<div class="jump-bar">' +
-              '<button class="btn" style="padding:4px 8px; font-size:11px;" onclick="window.__scrollChat(&#39;top&#39;)">↑ Top</button>' +
-              '<button class="btn" style="padding:4px 8px; font-size:11px;" onclick="window.__scrollChat(&#39;bottom&#39;)">↓ Latest</button>' +
-              '<button class="btn" style="padding:4px 8px; font-size:11px;" onclick="window.__refreshCurrentChat()">↻ Refresh</button>' +
+              '<button class="btn" style="padding:4px 8px; font-size:11px;" data-action="scrollChat" data-arg="top">↑ Top</button>' +
+              '<button class="btn" style="padding:4px 8px; font-size:11px;" data-action="scrollChat" data-arg="bottom">↓ Latest</button>' +
+              '<button class="btn" style="padding:4px 8px; font-size:11px;" data-action="refreshCurrentChat">↻ Refresh</button>' +
             '</div>' +
           '</div></div>';
         }
@@ -978,7 +1008,7 @@
               '<input id="sess-filter-q" value="' + esc(state.sessionSearch) + '" placeholder="Filter sessions..." style="width:100%; background:var(--bg); border:1px solid var(--border); padding:5px 8px; font-family:var(--mono); font-size:11px; outline:none;" />' +
               '<div class="tabs" style="width:100%;">' +
                 provButtons.map(function (p) {
-                  return '<button class="tab-btn ' + (state.providerFilter === p[0] ? 'active' : '') + '" onclick="window.__setProv(&#39;' + p[0] + '&#39;)">' + p[1] + '</button>';
+                  return '<button class="tab-btn ' + (state.providerFilter === p[0] ? 'active' : '') + '" data-action="setProv" data-arg="' + esc(p[0]) + '">' + p[1] + '</button>';
                 }).join('') +
               '</div>' +
             '</div>' +
@@ -994,12 +1024,12 @@
           '<div class="card">' +
             '<div class="row">' +
               '<input id="ft-input" value="' + esc(sr ? sr.query : '') + '" placeholder="Search across all local AI sessions & web imports..." style="flex:1; background:var(--bg); border:1px solid var(--border-hi); padding:9px 12px; font-family:var(--mono); font-size:12.5px; outline:none;" />' +
-              '<button class="btn btn-primary" onclick="window.__runFullSearch()">Search Archive</button>' +
+              '<button class="btn btn-primary" data-action="runFullSearch">Search Archive</button>' +
             '</div>' +
             (sr ? '<div class="mono" style="font-size:11px; color:var(--muted); margin-top:8px;">Engine: <strong>' + esc(sr.engine || 'fts5') + '</strong> · Searched ' + sr.totalMessagesSearched.toLocaleString() + ' messages across ' + sr.totalSessionsSearched + ' sessions in <strong style="color:#10b981;">' + sr.elapsedMs + ' ms</strong> · ' + sr.matches.length + ' matches shown</div>' : '<div class="mono" style="font-size:11px; color:var(--dim); margin-top:8px;">Persistent SQLite FTS5 index across every local tool conversation, error trace, and imported chat.</div>') +
           '</div>' +
           (sr && sr.matches ? sr.matches.map(function (m) {
-            return '<div class="card card-click" onclick="window.__openSess(&#39;' + esc(m.sessionId) + '&#39;)">' +
+            return '<div class="card card-click" data-action="openSess" data-arg="' + esc(m.sessionId) + '">' +
               '<div class="row">' + provBadge(m.provider) + '<span class="pill">' + esc(m.role.toUpperCase()) + '</span><span class="mono" style="font-size:10px; color:var(--dim);">' + relTime(m.createdAt) + '</span></div>' +
               '<div style="font-weight:600; margin-top:6px;">' + esc(m.title) + '</div>' +
               '<div class="code-box" style="margin-top:8px; font-size:11.5px;">' + esc(m.snippet) + '</div>' +
@@ -1054,7 +1084,7 @@
       function renderProjects() {
         return '<div class="grid cols-3">' +
           (state.projects || []).map(function (p) {
-            return '<div class="card card-click" onclick="window.__openSess(&#39;' + esc(p.latestSessionId) + '&#39;)">' +
+            return '<div class="card card-click" data-action="openSess" data-arg="' + esc(p.latestSessionId) + '">' +
               '<div class="row"><strong>' + esc(p.name) + '</strong><span class="pill">' + p.sessionCount + ' chats</span></div>' +
               '<div class="mono" style="font-size:10.5px; color:var(--dim); margin-top:4px; word-break:break-all;">' + esc(p.projectPath) + '</div>' +
               '<div class="row" style="margin-top:10px; justify-content:flex-start; gap:6px;">' + (p.providers || []).map(provBadge).join('') + '</div>' +
@@ -1073,13 +1103,13 @@
             '<div style="color:var(--muted);">Extracted bug fixes, compaction takeaways, and working CLI commands across your archive.</div>' +
             '<div class="tabs">' +
               [['all', 'All'], ['fix', 'Fixes & Decisions'], ['compaction', 'Compactions'], ['command', 'Commands']].map(function (t) {
-                return '<button class="tab-btn ' + (state.factFilter === t[0] ? 'active' : '') + '" onclick="window.__setFactFilter(&#39;' + t[0] + '&#39;)">' + t[1] + '</button>';
+                return '<button class="tab-btn ' + (state.factFilter === t[0] ? 'active' : '') + '" data-action="setFactFilter" data-arg="' + esc(t[0]) + '">' + t[1] + '</button>';
               }).join('') +
             '</div>' +
           '</div>' +
           '<div class="grid cols-2">' +
             (list.length ? list.map(function (f) {
-              return '<div class="card card-click" onclick="window.__openSess(&#39;' + esc(f.sessionId) + '&#39;)">' +
+              return '<div class="card card-click" data-action="openSess" data-arg="' + esc(f.sessionId) + '">' +
                 '<div class="row">' + provBadge(f.provider) + '<span class="pill">' + esc(f.kind.toUpperCase()) + '</span><span class="mono" style="font-size:10px; color:var(--dim);">' + relTime(f.createdAt) + '</span></div>' +
                 '<div class="' + (f.kind === 'command' ? 'code-box' : 'msg-body') + '" style="margin-top:8px; font-size:12.5px;">' + esc(f.text) + '</div>' +
                 '<div class="mono" style="font-size:10px; color:var(--dim); margin-top:8px;">From: ' + esc(f.sessionTitle) + '</div>' +
@@ -1097,9 +1127,9 @@
         return '<div class="grid cols-3">' +
           items.map(function (it) {
             var body = it.kind === 'image' && it.filePath
-              ? '<img src="/api/artifact?path=' + encodeURIComponent(it.filePath) + '" alt="' + esc(it.filename) + '" style="width:100%; height:170px; object-fit:cover; border:1px solid var(--border); margin-top:8px;" />'
+              ? '<img src="' + esc(artifactUrl(it.filePath)) + '" alt="' + esc(it.filename) + '" style="width:100%; height:170px; object-fit:cover; border:1px solid var(--border); margin-top:8px;" />'
               : '<div class="code-box" style="margin-top:8px; max-height:170px; overflow:hidden; font-size:11px;">' + esc(it.previewText || it.filename) + '</div>';
-            return '<div class="card card-click" onclick="window.__openSess(&#39;' + esc(it.sessionId) + '&#39;)">' +
+            return '<div class="card card-click" data-action="openSess" data-arg="' + esc(it.sessionId) + '">' +
               '<div class="row">' + provBadge(it.provider) + '<span class="pill">' + esc(it.filename) + '</span></div>' +
               body +
               '<div class="mono" style="font-size:10.5px; color:var(--muted); margin-top:8px;">' + esc(it.sessionTitle) + '</div>' +
@@ -1116,8 +1146,8 @@
           '<div class="card">' +
             '<div class="row"><div><strong style="font-size:14px;">Append-Only Checksummed Vault &amp; Sync</strong><div class="mono" style="font-size:11px; color:var(--dim); margin-top:3px;">Immutable SHA-256 blobs + chained ledger + secret redaction</div></div>' +
               '<div class="row">' +
-                '<button class="btn" onclick="window.__verifyVault()">Verify Integrity</button>' +
-                '<button class="btn btn-primary" onclick="window.__triggerSync()">Run Incremental Sync</button>' +
+                '<button class="btn" data-action="verifyVault">Verify Integrity</button>' +
+                '<button class="btn btn-primary" data-action="triggerSync">Run Incremental Sync</button>' +
               '</div>' +
             '</div>' +
             '<div class="grid cols-3" style="margin-top:14px;">' +
@@ -1136,7 +1166,7 @@
             '<div class="row" style="margin-top:10px;">' +
               '<select id="imp-src" class="btn"><option value="chatgpt">ChatGPT Export</option><option value="claude-web">Claude.ai Export</option></select>' +
               '<input id="imp-file" type="file" accept=".json,.zip" class="btn" />' +
-              '<button id="imp-go" class="btn btn-primary" onclick="window.__runWebImport()">Import Into Vault</button>' +
+              '<button id="imp-go" class="btn btn-primary" data-action="runWebImport">Import Into Vault</button>' +
             '</div>' +
           '</div>' +
 
@@ -1153,7 +1183,7 @@
         var provKeys = ['antigravity', 'claude-code', 'codex', 'cursor', 'gemini-cli', 'copilot-cli', 'chatgpt', 'claude-web'];
         return '<div style="max-width:860px; display:flex; flex-direction:column; gap:14px;">' +
           '<div class="card">' +
-            '<div class="row"><strong style="font-size:14px;">Memmix Local Configuration</strong><button class="btn btn-primary" onclick="window.__saveSettings()">Save Settings</button></div>' +
+            '<div class="row"><strong style="font-size:14px;">Memmix Local Configuration</strong><button class="btn btn-primary" data-action="saveSettings">Save Settings</button></div>' +
             '<div class="grid cols-2" style="margin-top:12px;">' +
               '<div><div class="label">Device ID</div><input id="cfg-device" value="' + esc(cfg.deviceId || '') + '" style="width:100%; margin-top:4px; background:var(--bg); border:1px solid var(--border-hi); padding:7px 10px; font-family:var(--mono); font-size:12px;" /></div>' +
               '<div><div class="label">Secret Redaction</div><label class="row" style="justify-content:flex-start; margin-top:8px;"><input id="cfg-redact" type="checkbox" ' + (cfg.redactSecrets !== false ? 'checked' : '') + ' /> <span>Redact API keys &amp; DB passwords before sync</span></label></div>' +
@@ -1249,6 +1279,7 @@
           toast('Session created');
           window.__closeModal();
           loadAll();
+          if (r.sessionId) openSession(r.sessionId);
           showModal('Session Reply', '<div class="code-box">' + esc(r.output || 'Session started.') + '</div>');
         }).catch(function (e) {
           toast('Failed: ' + e.message);
@@ -1346,22 +1377,80 @@
         }
       });
 
-      if (window.EventSource) {
-        try {
-          var es = new EventSource('/api/events');
-          es.addEventListener('update', function () { loadAll({ fromSse: true }); });
-          es.onerror = function () {
-            var b = document.getElementById('sse-badge');
-            if (b) b.innerHTML = '<span class="dot" style="background:#f59e0b;"></span> Reconnecting';
-          };
-          es.addEventListener('connected', function () {
-            var b = document.getElementById('sse-badge');
-            if (b) b.innerHTML = '<span class="dot"></span> Live SSE';
-          });
-        } catch (e) {
-          // SSE optional
+      // Delegated handlers: no inline JS in generated HTML; values live in esc()'d data-* attributes.
+      var ACTIONS = {
+        openSess: function (a) { window.__openSess(a); },
+        setView: function (a) { window.__setView(a); },
+        setRange: function (a) { window.__setRange(a); },
+        setSpendTab: function (a) { window.__setSpendTab(a); },
+        setProv: function (a) { window.__setProv(a); },
+        setFactFilter: function (a) { window.__setFactFilter(a); },
+        scrollChat: function (a) { window.__scrollChat(a); },
+        copyCode: function (a) { window.__copyCode(Number(a)); },
+        palAction: function (a) { var f = (window.__palActions || [])[Number(a)]; if (typeof f === 'function') f(); },
+        closeModal: function () { window.__closeModal(); },
+        refreshCurrentChat: function () { window.__refreshCurrentChat(); },
+        runFullSearch: function () { window.__runFullSearch(); },
+        runWebImport: function () { window.__runWebImport(); },
+        saveSettings: function () { window.__saveSettings(); },
+        sendPrompt: function () { window.__sendPrompt(); },
+        submitNewSession: function () { window.__submitNewSession(); },
+        toggleClean: function () { window.__toggleClean(); },
+        triggerSync: function () { window.__triggerSync(); },
+        verifyVault: function () { window.__verifyVault(); },
+        copyHandoff: function () { window.__copyHandoff(); },
+        memmixCopyCmd: function () { if (window.__memmixCopyCmd) window.__memmixCopyCmd(); }
+      };
+      document.addEventListener('click', function (e) {
+        var el = e.target && e.target.closest ? e.target.closest('[data-action]') : null;
+        if (!el) return;
+        var action = el.dataset.action;
+        if (action === 'backdrop') {
+          if (e.target === el) window.__closeModal();
+          return;
         }
+        if (Object.prototype.hasOwnProperty.call(ACTIONS, action)) ACTIONS[action](el.dataset.arg);
+      });
+      document.addEventListener('change', function (e) {
+        var el = e.target;
+        if (!el || !el.dataset || el.dataset.changeAction !== 'runHandoff') return;
+        if (el.value) { window.__runHandoff(el.value); el.value = ''; }
+      });
+
+      // Server-sent events over the token-carrying fetch wrapper (EventSource cannot send headers).
+      function setSseBadge(html) {
+        var b = document.getElementById('sse-badge');
+        if (b) b.innerHTML = html;
       }
+      function connectEvents() {
+        if (!window.ReadableStream || !window.TextDecoder) return;
+        memmixFetch('/api/events').then(function (r) {
+          if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+          var reader = r.body.getReader();
+          var decoder = new TextDecoder();
+          var buf = '';
+          function pump() {
+            return reader.read().then(function (chunk) {
+              if (chunk.done) throw new Error('closed');
+              buf += decoder.decode(chunk.value, { stream: true });
+              var parts = buf.split('\n\n');
+              buf = parts.pop();
+              parts.forEach(function (block) {
+                var m = /^event: (\S+)/m.exec(block);
+                var ev = m ? m[1] : '';
+                if (ev === 'connected') setSseBadge('<span class="dot"></span> Live SSE');
+                else if (ev === 'update') loadAll({ fromSse: true });
+              });
+              return pump();
+            });
+          }
+          return pump();
+        }).catch(function () {
+          setSseBadge('<span class="dot" style="background:#f59e0b;"></span> Reconnecting');
+          setTimeout(connectEvents, 5000);
+        });
+      }
+      connectEvents();
 
       loadAll();
     })();

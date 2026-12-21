@@ -128,8 +128,12 @@ export class PostgresStorageAdapter implements StorageAdapter {
     if (messages.length === 0) return;
 
     const client = await this.pool.connect();
+    let releaseErr: Error | undefined;
     try {
       await client.query('BEGIN');
+      // Replace the session's messages wholesale so re-numbered messages can never collide on
+      // (session_id, sequence_index), and upsert on id so rows moved between sessions stay unique.
+      await client.query(`DELETE FROM "${this.schema}".memmix_messages WHERE session_id = $1`, [sessionId]);
       for (const msg of messages) {
         await client.query(
           `
@@ -137,7 +141,10 @@ export class PostgresStorageAdapter implements StorageAdapter {
             id, session_id, sequence_index, parent_id, role, content, thinking, model,
             input_tokens, output_tokens, cache_read_tokens, tool_calls, created_at
           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-          ON CONFLICT (session_id, sequence_index) DO UPDATE SET
+          ON CONFLICT (id) DO UPDATE SET
+            session_id = EXCLUDED.session_id,
+            sequence_index = EXCLUDED.sequence_index,
+            parent_id = EXCLUDED.parent_id,
             role = EXCLUDED.role,
             content = EXCLUDED.content,
             thinking = EXCLUDED.thinking,
@@ -145,7 +152,8 @@ export class PostgresStorageAdapter implements StorageAdapter {
             input_tokens = EXCLUDED.input_tokens,
             output_tokens = EXCLUDED.output_tokens,
             cache_read_tokens = EXCLUDED.cache_read_tokens,
-            tool_calls = EXCLUDED.tool_calls;
+            tool_calls = EXCLUDED.tool_calls,
+            created_at = EXCLUDED.created_at;
           `,
           [
             msg.id,
@@ -166,10 +174,15 @@ export class PostgresStorageAdapter implements StorageAdapter {
       }
       await client.query('COMMIT');
     } catch (err) {
-      await client.query('ROLLBACK');
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackErr) {
+        // Connection is unusable: tell the pool to discard it instead of reusing it.
+        releaseErr = rollbackErr instanceof Error ? rollbackErr : new Error(String(rollbackErr));
+      }
       throw err;
     } finally {
-      client.release();
+      client.release(releaseErr);
     }
   }
 

@@ -36,6 +36,20 @@ export interface VaultVerifyResult {
   lastVerifiedAt: string;
 }
 
+/**
+ * In-process async mutex: ledger appends and manifest read-modify-write cycles must not interleave
+ * (e.g. the local server's refresh and a sync running in the same process).
+ */
+let vaultLockTail: Promise<void> = Promise.resolve();
+function withVaultLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = vaultLockTail.then(fn, fn);
+  vaultLockTail = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
 function sha256Hex(input: string | Buffer): string {
   return crypto.createHash('sha256').update(input).digest('hex');
 }
@@ -101,6 +115,13 @@ async function readLedgerTail(): Promise<{ count: number; lastChainHash: string 
 }
 
 export async function archiveBundlesToVault(bundles: SessionBundle[]): Promise<{
+  archivedCount: number;
+  totalSessions: number;
+}> {
+  return withVaultLock(() => archiveBundlesToVaultUnlocked(bundles));
+}
+
+async function archiveBundlesToVaultUnlocked(bundles: SessionBundle[]): Promise<{
   archivedCount: number;
   totalSessions: number;
 }> {
@@ -172,6 +193,10 @@ export async function archiveBundlesToVault(bundles: SessionBundle[]): Promise<{
 }
 
 export async function verifyVaultIntegrity(): Promise<VaultVerifyResult> {
+  return withVaultLock(verifyVaultIntegrityUnlocked);
+}
+
+async function verifyVaultIntegrityUnlocked(): Promise<VaultVerifyResult> {
   await ensureMemmixDirs();
   const vaultDir = getVaultDir();
   const ledgerPath = path.join(vaultDir, 'ledger.jsonl');

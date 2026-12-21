@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 
-from ..redact import sanitize_text
+from ..redact import sanitize_text, sanitize_value
 from ..types import (
     DiscoveredSessionFile,
     NormalizedMessage,
@@ -13,7 +13,7 @@ from ..types import (
     ProviderDetectionResult,
     SessionBundle,
 )
-from .utils import decode_claude_project_dir, derive_title, iso_from_mtime, read_jsonl_lines, sha256
+from .utils import compute_content_hash, decode_claude_project_dir, derive_title, iso_from_mtime, read_jsonl_lines
 
 
 _IGNORED_RECORD_TYPES = {
@@ -131,6 +131,7 @@ class ClaudeCodeProvider:
         custom_title: str | None = None
         first_user_prompt: str | None = None
         total_in = total_out = total_cache = 0
+        seen_usage_keys: set[str] = set()
 
         for i, line in enumerate(lines):
             if line.get("cwd"):
@@ -199,7 +200,7 @@ class ClaudeCodeProvider:
                             NormalizedToolCall(
                                 id=block.get("id"),
                                 name=str(block.get("name") or "tool_use"),
-                                input=block.get("input"),
+                                input=sanitize_value(block.get("input"), redact),
                             )
                         )
                     elif btype == "tool_result":
@@ -230,6 +231,13 @@ class ClaudeCodeProvider:
                 primary_model = str(msg["model"])
 
             usage = msg.get("usage") if isinstance(msg.get("usage"), dict) else {}
+            # Claude Code repeats the same message.usage on every content-block line of one API
+            # message: count it once per message.id (then requestId, then the line itself).
+            usage_key = str(msg.get("id") or line.get("requestId") or f"line:{i}")
+            if usage_key in seen_usage_keys:
+                usage = {}
+            elif usage:
+                seen_usage_keys.add(usage_key)
             in_tok = int(usage.get("input_tokens") or 0)
             out_tok = int(usage.get("output_tokens") or 0)
             cache_tok = int(usage.get("cache_read_input_tokens") or 0)
@@ -260,8 +268,8 @@ class ClaudeCodeProvider:
 
         started_at = messages[0].created_at
         last_msg_at = messages[-1].created_at
-        title = custom_title or derive_title(first_user_prompt, f"Claude Code {file.external_id[:8]}")
-        content_hash = sha256(json.dumps({"messagesCount": len(messages), "lastMessageAt": last_msg_at}))
+        title = sanitize_text(custom_title, redact=redact) if custom_title else derive_title(first_user_prompt, f"Claude Code {file.external_id[:8]}")
+        content_hash = compute_content_hash(messages, redact, {"title": title})
 
         session = NormalizedSession(
             id=session_id,

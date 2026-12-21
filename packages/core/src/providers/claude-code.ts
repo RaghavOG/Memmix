@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { sanitizeText } from '../redact.js';
+import { redactDeep, sanitizeText } from '../redact.js';
 import type {
   DiscoveredSessionFile,
   NormalizedMessage,
@@ -11,7 +11,7 @@ import type {
   ProviderDetectionResult,
   SessionBundle,
 } from '../types.js';
-import { decodeClaudeProjectDir, deriveTitle, fileExists, readJsonlLines, sha256 } from './utils.js';
+import { computeContentHash, decodeClaudeProjectDir, deriveTitle, fileExists, readJsonlLines, sanitizeTitle } from './utils.js';
 
 interface ClaudeContentBlock {
   type?: string;
@@ -43,7 +43,9 @@ interface ClaudeLine {
   cwd?: string;
   gitBranch?: string;
   isSidechain?: boolean;
+  requestId?: string;
   message?: {
+    id?: string;
     role?: string;
     model?: string;
     content?: string | ClaudeContentBlock[];
@@ -187,6 +189,9 @@ export class ClaudeCodeProvider implements ProviderAdapter {
     let totalInput = 0;
     let totalOutput = 0;
     let totalCacheRead = 0;
+    // Claude Code writes one line per content block and repeats the same message.usage on each,
+    // so usage is counted once per API message (message.id, then requestId, then the line itself).
+    const countedUsageKeys = new Set<string>();
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
@@ -243,7 +248,7 @@ export class ClaudeCodeProvider implements ProviderAdapter {
             toolCalls.push({
               id: block.id,
               name: block.name || 'tool_use',
-              input: block.input,
+              input: options.redact && block.input !== undefined ? redactDeep(block.input) : block.input,
             });
           } else if (block.type === 'tool_result') {
             const outputText = serializeToolResultContent(block.content);
@@ -279,9 +284,16 @@ export class ClaudeCodeProvider implements ProviderAdapter {
         primaryModel = msg.model;
       }
 
-      const inTok = msg?.usage?.input_tokens ?? 0;
-      const outTok = msg?.usage?.output_tokens ?? 0;
-      const cacheTok = msg?.usage?.cache_read_input_tokens ?? 0;
+      const usageKey = msg?.id
+        ? `msg:${msg.id}`
+        : typeof line.requestId === 'string' && line.requestId
+          ? `req:${line.requestId}`
+          : `line:${i}`;
+      const firstUsage = msg?.usage !== undefined && !countedUsageKeys.has(usageKey);
+      if (msg?.usage) countedUsageKeys.add(usageKey);
+      const inTok = firstUsage ? (msg?.usage?.input_tokens ?? 0) : 0;
+      const outTok = firstUsage ? (msg?.usage?.output_tokens ?? 0) : 0;
+      const cacheTok = firstUsage ? (msg?.usage?.cache_read_input_tokens ?? 0) : 0;
       totalInput += inTok;
       totalOutput += outTok;
       totalCacheRead += cacheTok;
@@ -307,8 +319,11 @@ export class ClaudeCodeProvider implements ProviderAdapter {
 
     const startedAt = messages[0].createdAt;
     const lastMessageAt = messages[messages.length - 1].createdAt;
-    const title = customTitle || deriveTitle(firstUserPrompt, `Claude Code ${file.externalId.slice(0, 8)}`);
-    const contentHash = sha256(JSON.stringify({ messagesCount: messages.length, lastMessageAt }));
+    const title = sanitizeTitle(
+      customTitle || deriveTitle(firstUserPrompt, `Claude Code ${file.externalId.slice(0, 8)}`),
+      options.redact
+    );
+    const contentHash = computeContentHash(messages, options.redact, { title });
 
     const session: NormalizedSession = {
       id: sessionId,

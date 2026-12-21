@@ -1,3 +1,4 @@
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -233,7 +234,95 @@ function pctDelta(current: number, previous: number): number | null {
   return Math.round(((current - previous) / previous) * 100);
 }
 
-const IMAGE_EXT_RE = /\.(png|jpg|jpeg|webp|gif|svg)$/i;
+const IMAGE_EXT_RE = /\.(png|jpg|jpeg|webp|gif)$/i;
+
+/** Only raster images may be served from /api/artifact (no SVG: it can carry script). */
+export const ARTIFACT_IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.gif', '.webp'] as const;
+
+const DEVICE_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
+
+export function isValidDeviceId(id: string): boolean {
+  return DEVICE_ID_RE.test(id) && id !== '.' && id !== '..';
+}
+
+export class ConfigValidationError extends Error {
+  readonly status = 400;
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConfigValidationError';
+  }
+}
+
+function pathsCaseInsensitive(): boolean {
+  return process.platform === 'win32' || process.platform === 'darwin';
+}
+
+/** True when `child` is strictly inside `parent` (both already resolved/realpath'd). */
+export function isPathInside(child: string, parent: string): boolean {
+  const norm = (p: string) => (pathsCaseInsensitive() ? p.toLowerCase() : p);
+  const c = norm(child);
+  const root = norm(parent.endsWith(path.sep) ? parent : `${parent}${path.sep}`);
+  return c.startsWith(root);
+}
+
+async function realpathOrNull(p: string): Promise<string | null> {
+  try {
+    return await fs.realpath(p);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Validate a provider customPath from the settings UI: absolute, an existing directory, not a
+ * filesystem root and not the user's home directory itself. Returns an error message or null.
+ */
+export function validateCustomPath(raw: unknown): string | null {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (typeof raw !== 'string') return 'customPath must be a string';
+  if (!path.isAbsolute(raw)) return `customPath must be an absolute path: ${raw}`;
+  let real: string;
+  try {
+    real = fsSync.realpathSync(raw);
+    if (!fsSync.statSync(real).isDirectory()) return `customPath is not a directory: ${raw}`;
+  } catch {
+    return `customPath does not exist: ${raw}`;
+  }
+  if (path.parse(real).root === real) return `customPath cannot be a filesystem root: ${raw}`;
+  let home = os.homedir();
+  try {
+    home = fsSync.realpathSync(home);
+  } catch {
+    // keep unresolved home
+  }
+  const same = pathsCaseInsensitive() ? real.toLowerCase() === home.toLowerCase() : real === home;
+  if (same) return `customPath cannot be your home directory: ${raw}`;
+  return null;
+}
+
+/** Validate the fields of a settings patch that the local server accepts. */
+export function validateEditableConfigPatch(patch: Partial<MemmixConfig>): void {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+    throw new ConfigValidationError('Config body must be a JSON object');
+  }
+  if (patch.deviceId !== undefined) {
+    if (typeof patch.deviceId !== 'string') throw new ConfigValidationError('deviceId must be a string');
+    const trimmed = patch.deviceId.trim();
+    if (trimmed && !isValidDeviceId(trimmed)) {
+      throw new ConfigValidationError('deviceId must match ^[A-Za-z0-9._-]{1,64}$ and not be "." or ".."');
+    }
+  }
+  if (patch.providers !== undefined) {
+    if (!patch.providers || typeof patch.providers !== 'object' || Array.isArray(patch.providers)) {
+      throw new ConfigValidationError('providers must be an object');
+    }
+    for (const [pid, pc] of Object.entries(patch.providers)) {
+      if (!pc || typeof pc !== 'object') throw new ConfigValidationError(`providers.${pid} must be an object`);
+      const err = validateCustomPath((pc as { customPath?: unknown }).customPath);
+      if (err) throw new ConfigValidationError(`providers.${pid}.${err}`);
+    }
+  }
+}
 
 export class LocalSessionIndex {
   private readonly cache = new Map<string, CachedEntry>();
@@ -314,10 +403,42 @@ export class LocalSessionIndex {
     return ALL_PROVIDER_IDS.map((pid) => getProviderAdapter(pid, config).getBaseDir());
   }
 
+  /**
+   * Resolve an artifact request to a real file path that is safe to serve, or null.
+   * Only raster images; symlinks are resolved before the containment check; never anything
+   * under MEMMIX_HOME/secrets.
+   */
+  async resolveAllowedArtifactPath(targetPath: string): Promise<string | null> {
+    if (!targetPath || typeof targetPath !== 'string' || targetPath.includes('\0')) return null;
+    const lexicalExt = path.extname(targetPath).toLowerCase();
+    if (!(ARTIFACT_IMAGE_EXTENSIONS as readonly string[]).includes(lexicalExt)) return null;
+    const real = await realpathOrNull(path.resolve(targetPath));
+    if (!real) return null;
+    const realExt = path.extname(real).toLowerCase();
+    if (!(ARTIFACT_IMAGE_EXTENSIONS as readonly string[]).includes(realExt)) return null;
+    try {
+      if (!(await fs.stat(real)).isFile()) return null;
+    } catch {
+      return null;
+    }
+
+    const home = getMemmixHome();
+    const secretsDirs = [path.resolve(home, 'secrets')];
+    const realSecrets = await realpathOrNull(secretsDirs[0]);
+    if (realSecrets) secretsDirs.push(realSecrets);
+    if (secretsDirs.some((d) => isPathInside(real, d))) return null;
+
+    const rawRoots = [home, ...(await this.getWatchRoots())];
+    const roots: string[] = [];
+    for (const r of rawRoots) {
+      const rr = await realpathOrNull(path.resolve(r));
+      if (rr && path.parse(rr).root !== rr) roots.push(rr);
+    }
+    return roots.some((root) => isPathInside(real, root)) ? real : null;
+  }
+
   async isAllowedArtifactPath(targetPath: string): Promise<boolean> {
-    const resolved = path.resolve(targetPath);
-    const roots = [getMemmixHome(), ...(await this.getWatchRoots())].map((r) => path.resolve(r));
-    return roots.some((root) => resolved.toLowerCase().startsWith(`${root.toLowerCase()}${path.sep}`));
+    return (await this.resolveAllowedArtifactPath(targetPath)) !== null;
   }
 
   async listSessions(filters: { provider?: string; project?: string; q?: string } = {}): Promise<IndexedSessionSummary[]> {
@@ -926,6 +1047,7 @@ export class LocalSessionIndex {
   }
 
   async saveEditableConfig(patch: Partial<MemmixConfig>): Promise<MemmixConfig> {
+    validateEditableConfigPatch(patch);
     const base = (await loadConfig()) ?? createDefaultConfig();
     const next: MemmixConfig = {
       ...base,

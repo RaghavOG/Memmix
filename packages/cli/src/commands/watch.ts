@@ -26,21 +26,38 @@ export async function runWatch(opts: { debounce?: string }): Promise<void> {
 
   let timer: NodeJS.Timeout | null = null;
   let running = false;
+  let pending = false;
+
+  const runOnce = async (): Promise<void> => {
+    if (running) {
+      // A change arrived mid-sync: remember it and run one more sync when the current one ends.
+      pending = true;
+      return;
+    }
+    running = true;
+    try {
+      do {
+        pending = false;
+        try {
+          await runSync({});
+        } catch (err) {
+          console.error(pc.red('Watch sync failed:'), err instanceof Error ? err.message : String(err));
+        }
+      } while (pending);
+    } finally {
+      running = false;
+    }
+  };
 
   const scheduleSync = () => {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(async () => {
-      if (running) return;
-      running = true;
-      try {
-        await runSync({});
-      } catch (err) {
-        console.error(pc.red('Watch sync failed:'), err instanceof Error ? err.message : String(err));
-      } finally {
-        running = false;
-      }
+    timer = setTimeout(() => {
+      timer = null;
+      void runOnce();
     }, debounceMs);
   };
+
+  const isWatchedFile = (file: string) => /\.(?:jsonl|json|md|vscdb)$/i.test(file);
 
   const watcher = chokidar.watch(watchPaths, {
     ignoreInitial: true,
@@ -49,10 +66,10 @@ export async function runWatch(opts: { debounce?: string }): Promise<void> {
   });
 
   watcher.on('add', (file) => {
-    if (file.endsWith('.jsonl') || file.endsWith('.md')) scheduleSync();
+    if (isWatchedFile(file)) scheduleSync();
   });
   watcher.on('change', (file) => {
-    if (file.endsWith('.jsonl') || file.endsWith('.md')) scheduleSync();
+    if (isWatchedFile(file)) scheduleSync();
   });
 
   process.on('SIGINT', async () => {

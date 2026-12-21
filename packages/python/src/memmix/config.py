@@ -44,7 +44,12 @@ def ensure_memmix_dirs() -> None:
     home = get_memmix_home()
     home.mkdir(parents=True, exist_ok=True)
     get_logs_dir().mkdir(parents=True, exist_ok=True)
-    (home / "secrets").mkdir(parents=True, exist_ok=True)
+    secrets_dir = home / "secrets"
+    secrets_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        os.chmod(secrets_dir, 0o700)
+    except OSError:
+        pass
     (get_vault_dir() / "blobs").mkdir(parents=True, exist_ok=True)
     get_imports_dir().mkdir(parents=True, exist_ok=True)
 

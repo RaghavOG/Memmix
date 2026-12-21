@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -253,27 +254,126 @@ try {
   assert.equal(htmlRes.status, 200);
   const htmlBody = await htmlRes.text();
   assert.ok(htmlBody.includes('Memmix Local Command Center'));
+  const token = htmlBody.match(/<meta name="memmix-token" content="([0-9a-f]+)"/)?.[1];
+  assert.ok(token, 'served HTML must carry the per-launch API token');
+  const api = (p, init = {}) => fetch(`${srvUrl}${p}`, { ...init, headers: { 'X-Memmix-Token': token, ...(init.headers || {}) } });
 
-  const health = await (await fetch(`${srvUrl}/api/health`)).json();
+  // The API must refuse callers without the token, from another Origin, or with a foreign Host.
+  assert.equal((await fetch(`${srvUrl}/api/health`)).status, 403, 'API without token must be refused');
+  assert.equal(
+    (await api('/api/vault/verify', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' }, body: '{}' })).status,
+    403,
+    'cross-origin POST must be refused'
+  );
+  assert.equal(
+    (await api('/api/vault/verify', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: '{}' })).status,
+    415,
+    'non-JSON POST must be refused'
+  );
+  const port = new URL(srvUrl).port;
+  const foreignHost = await new Promise((resolve) => {
+    const req = http.request({ host: '127.0.0.1', port, path: '/api/health', headers: { Host: `evil.example:${port}`, 'X-Memmix-Token': token } }, (r) => { r.resume(); resolve(r.statusCode); });
+    req.end();
+  });
+  assert.equal(foreignHost, 403, 'foreign Host header must be refused');
+
+  const health = await (await api('/api/health')).json();
   assert.equal(health.ok, true);
 
-  const ov = await (await fetch(`${srvUrl}/api/overview?range=all`)).json();
+  const ov = await (await api('/api/overview?range=all')).json();
   assert.ok(ov.stats.sessions >= 3);
 
-  const searchRes = await (await fetch(`${srvUrl}/api/search?q=rate`)).json();
+  const searchRes = await (await api('/api/search?q=rate')).json();
   assert.ok(searchRes.matches.length >= 1);
 
-  const factsRes = await (await fetch(`${srvUrl}/api/facts`)).json();
+  const factsRes = await (await api('/api/facts')).json();
   assert.ok(Array.isArray(factsRes.facts));
 
-  const galRes = await (await fetch(`${srvUrl}/api/gallery`)).json();
+  const galRes = await (await api('/api/gallery')).json();
   assert.ok(Array.isArray(galRes.items));
 
-  const verRes = await (await fetch(`${srvUrl}/api/vault/verify`, { method: 'POST' })).json();
+  const verRes = await (await api('/api/vault/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json();
   assert.equal(verRes.ok, true);
   console.log('✓ Node CLI Local Command Center (`memmix serve`) HTTP endpoints passed');
 } finally {
   srvProc.kill();
+}
+
+// 6. Follow-up prompts from the Command Center (Node + Python servers) with a stub `claude` binary.
+// The stub answers like `claude -p --output-format json` and, like a forked resume, writes the turn
+// to a NEW transcript under another project folder. The UI must be pointed at that transcript.
+const fakeBinDir = path.join(root, 'fake-bin');
+fs.mkdirSync(fakeBinDir, { recursive: true });
+const fakeClaude = path.join(fakeBinDir, 'claude');
+fs.writeFileSync(
+  fakeClaude,
+  `#!/usr/bin/env node
+const fs = require('fs');
+const path = require('path');
+const args = process.argv.slice(2);
+const prompt = args[args.indexOf('-p') + 1];
+const newId = 'cc-reply-' + process.pid;
+const dir = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', '-tmp-forked-reply');
+fs.mkdirSync(dir, { recursive: true });
+const now = new Date().toISOString();
+fs.writeFileSync(path.join(dir, newId + '.jsonl'), [
+  JSON.stringify({ type: 'user', uuid: newId + '-u', sessionId: newId, cwd: process.cwd(), timestamp: now, message: { role: 'user', content: prompt } }),
+  JSON.stringify({ type: 'assistant', uuid: newId + '-a', parentUuid: newId + '-u', sessionId: newId, cwd: process.cwd(), timestamp: now, message: { role: 'assistant', model: 'claude-sonnet-4', content: 'Stub reply to: ' + prompt } }),
+].join('\\n') + '\\n');
+process.stdout.write(JSON.stringify({ type: 'result', is_error: false, result: 'Stub reply to: ' + prompt, session_id: newId }) + '\\n');
+`
+);
+fs.chmodSync(fakeClaude, 0o755);
+const stubEnv = { ...env, PATH: `${fakeBinDir}${path.delimiter}${env.PATH}`, PYTHONUNBUFFERED: '1' };
+
+async function checkFollowUp(label, cmdSpec) {
+  const [exe, ...prefix] = cmdSpec.split(' ');
+  const proc = spawn(exe, [...prefix, 'serve', '--port', '0', '--no-open'], { env: stubEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    const url = await new Promise((resolve, reject) => {
+      let buf = '';
+      const timer = setTimeout(() => reject(new Error(`${label}: timed out waiting for serve URL. Output: ${buf}`)), 15000);
+      const onData = (chunk) => {
+        buf += chunk.toString('utf8');
+        const m = buf.match(/http:\/\/127\.0\.0\.1:\d+/);
+        if (m) { clearTimeout(timer); resolve(m[0]); }
+      };
+      proc.stdout.on('data', onData);
+      proc.stderr.on('data', onData);
+      proc.on('exit', (code) => { clearTimeout(timer); reject(new Error(`${label}: serve exited early (${code}): ${buf}`)); });
+    });
+    const html = await (await fetch(`${url}/`)).text();
+    const tok = html.match(/<meta name="memmix-token" content="([0-9a-f]+)"/)?.[1];
+    assert.ok(tok, `${label}: token missing`);
+    const call = (p, init = {}) => fetch(`${url}${p}`, { ...init, headers: { 'X-Memmix-Token': tok, ...(init.headers || {}) } });
+    const sessions = await (await call('/api/sessions')).json();
+    const list = Array.isArray(sessions) ? sessions : sessions.sessions || sessions.items || [];
+    const cc = list.find((x) => x.externalId === 'cc-e2e-001');
+    assert.ok(cc, `${label}: Claude Code session should be listed`);
+    const reply = await call('/api/prompt', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: cc.id, prompt: 'Follow-up from the UI', cwd: root }),
+    });
+    assert.equal(reply.status, 200, `${label}: /api/prompt failed: ${await reply.clone().text()}`);
+    const body = await reply.json();
+    assert.equal(body.output, 'Stub reply to: Follow-up from the UI', `${label}: reply text should be the result, not raw JSON`);
+    assert.ok(body.sessionId && body.sessionId !== cc.id, `${label}: should point the UI at the transcript that got the reply`);
+    const detail = await (await call(`/api/sessions/${encodeURIComponent(body.sessionId)}`)).json();
+    const texts = JSON.stringify(detail);
+    assert.ok(texts.includes('Follow-up from the UI') && texts.includes('Stub reply to: Follow-up from the UI'), `${label}: new turn must be visible in the chat`);
+  } finally {
+    proc.kill();
+  }
+  console.log(`✓ ${label} follow-up prompt shows the new turn in chats`);
+}
+
+if (process.platform === 'win32') {
+  // The stub is a shebang script, which Windows cannot run: `claude` would resolve to the real CLI.
+  console.log('- follow-up checks skipped on Windows');
+} else {
+  await checkFollowUp('Node CLI', nodeBin);
+  await checkFollowUp('Python CLI', pyBin);
 }
 
 fs.rmSync(root, { recursive: true, force: true });

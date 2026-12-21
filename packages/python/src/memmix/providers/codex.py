@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from ..redact import sanitize_text
+from ..redact import sanitize_text, sanitize_value
 from ..types import (
     DiscoveredSessionFile,
     NormalizedMessage,
@@ -15,7 +15,7 @@ from ..types import (
     ProviderDetectionResult,
     SessionBundle,
 )
-from .utils import derive_title, iso_from_mtime, read_jsonl_lines, sha256
+from .utils import compute_content_hash, derive_title, iso_from_mtime, read_jsonl_lines
 
 
 def _classify_codex_message(raw_role: str | None, text: str, redact: bool) -> tuple[str, str] | None:
@@ -185,7 +185,7 @@ class CodexProvider:
                                 NormalizedToolCall(
                                     id=payload.get("call_id"),
                                     name=str(payload.get("name") or "function_call"),
-                                    input=payload.get("arguments"),
+                                    input=sanitize_value(payload.get("arguments"), redact),
                                 )
                             ],
                             created_at=ts,
@@ -260,8 +260,8 @@ class CodexProvider:
 
         started_at = messages[0].created_at
         last_msg_at = messages[-1].created_at
-        title = derive_title(first_user_prompt, f"Codex {file.external_id[:12]}")
-        content_hash = sha256(json.dumps({"messagesCount": len(messages), "lastMessageAt": last_msg_at}))
+        title = sanitize_text(derive_title(first_user_prompt, f"Codex {file.external_id[:12]}"), redact=redact)
+        content_hash = compute_content_hash(messages, redact, {"title": title})
 
         session = NormalizedSession(
             id=session_id,

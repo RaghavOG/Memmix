@@ -44,3 +44,29 @@ def derive_title(first_user_msg: str | None, fallback: str) -> str:
 
 def decode_claude_project_dir(dir_name: str) -> str:
     return dir_name.replace("-", "/") if dir_name.startswith("-") else dir_name
+
+
+def compute_content_hash(messages: list[Any], redact: bool, extra: Any = None) -> str:
+    """Hash the full normalized content of a session (not just count + last timestamp).
+
+    Covers role, text, thinking, tool inputs/outputs and timestamps of every message plus the
+    redactSecrets flag, so edits in place and redaction toggles are detected as changes.
+    """
+    payload = {
+        "redactSecrets": bool(redact),
+        "extra": extra,
+        "messages": [
+            {
+                "role": m.role,
+                "content": m.content,
+                "thinking": m.thinking,
+                "createdAt": m.created_at,
+                "toolCalls": [
+                    {"id": tc.id, "name": tc.name, "status": tc.status, "input": tc.input, "output": tc.output}
+                    for tc in (m.tool_calls or [])
+                ],
+            }
+            for m in messages
+        ],
+    }
+    return sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str))

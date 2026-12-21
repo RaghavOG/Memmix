@@ -82,7 +82,7 @@ pnpm dev:web
 
 ## Local Security & Integrity
 
-- **Secret Redaction Before Sync/Import**: Masks API keys (`sk-`, `ghp_`, `github_pat_`, `AIza`, `AKIA`, `hf_`, `npm_`, `pypi-`, `npg_`, `sbp_`), DB URI passwords, Bearer tokens, private keys, and `.env` secrets locally before leaving your laptop.
+- **Secret Redaction Before Sync/Import**: Masks API keys (`sk-`, `ghp_`, `github_pat_`, `AIza`, `AKIA`, `hf_`, `npm_`, `pypi-`, `npg_`, `sbp_`), Stripe keys, JWTs, `x-api-key` headers, DB URI passwords, Bearer tokens, private keys, and `.env`/JSON/YAML secrets (including inside tool-call inputs) locally before leaving your laptop.
 - **Append-Only SHA-256 Vault (`~/.memmix/vault/`)**: Mirrors immutable content-addressed JSON blobs (`blobs/<sha256>.json`) and a chained-hash ledger (`ledger.jsonl`), protecting against auto-purge (e.g., Claude Code's ~30-day transcript cleanup). Verify anytime with `memmix vault verify`.
 - **Persistent SQLite FTS5 Index (`~/.memmix/index.db`)**: Incremental `contentHash`-keyed indexing in WAL mode (via built-in `node:sqlite` in Node 22.5+/24 with in-memory fallback, and built-in `sqlite3` in Python).
 
@@ -92,7 +92,7 @@ pnpm dev:web
 
 | Command | Purpose |
 | --- | --- |
-| `memmix serve` | Launch the local-first Command Center on `127.0.0.1:4545` (alias: `local`) |
+| `memmix serve` | Launch the local-first Command Center on `127.0.0.1:4545` (alias: `local`). Its API only answers the page it serves (per-launch token, localhost Host and same-origin checks) |
 | `memmix init` | Interactive setup wizard (`--storage github\|mongodb\|postgres\|github+mongodb\|github+postgres`) |
 | `memmix scan` | Discover local chats across all detected providers (`-p provider`, `--json`) |
 | `memmix sync` | Sync new and updated conversations (`--full`, `--dry-run`, `--provider`) |

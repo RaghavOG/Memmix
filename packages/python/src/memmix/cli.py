@@ -8,7 +8,6 @@ import subprocess
 import sys
 import threading
 import time
-import webbrowser
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -36,6 +35,7 @@ from .credentials import detect_credential_backend, get_secret, set_secret
 from .handoff import list_recent_local_sessions, perform_handoff
 from .importers import import_web_history
 from .providers import ALL_PROVIDER_IDS, detect_all_providers, get_provider_adapter
+from .opener import open_http_url
 from .storage import (
     GitHubStorageAdapter,
     MongoStorageAdapter,
@@ -63,10 +63,17 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+class SyncFailedError(click.ClickException):
+    """At least one storage destination failed; the CLI exits non-zero."""
+
+
 def _try_gh_token() -> str | None:
     try:
         res = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True)
-        return res.stdout.strip() or None if res.returncode == 0 else None
+        if res.returncode != 0:
+            return None
+        token = (res.stdout or "").strip()
+        return token or None
     except Exception:
         return None
 
@@ -319,7 +326,10 @@ def _run_sync_impl(full: bool = False, provider: str | None = None, dry_run: boo
     synced_updated = 0
     skipped = 0
     errors: list[str] = []
+    storage_errors: list[str] = []
     archived_bundles: list[SessionBundle] = []
+    # File cursors are only committed once every active destination accepted the data (incl. close/push).
+    new_file_entries: dict[str, dict[str, Any]] = {}
 
     try:
         for pid, f, account_label in pending:
@@ -327,43 +337,66 @@ def _run_sync_impl(full: bool = False, provider: str | None = None, dry_run: boo
             is_update = f.file_path in state["files"]
             try:
                 bundle = adapter.parse(f, device_id=config["deviceId"], account_label=account_label, redact=config.get("redactSecrets", True))
-                if not bundle:
-                    skipped += 1
-                    continue
-                archived_bundles.append(bundle)
-                storage.upsert_session(bundle.session)
-                storage.upsert_messages(bundle.session.id, bundle.messages)
-                state["files"][f.file_path] = {
-                    "mtimeMs": f.mtime_ms,
-                    "size": f.size,
-                    "contentHash": bundle.session.content_hash,
-                    "lastSyncedAt": _now_iso(),
-                    "sessionId": bundle.session.id,
-                }
-                if is_update:
-                    synced_updated += 1
-                else:
-                    synced_new += 1
             except Exception as exc:
                 errors.append(f"{pid}/{f.external_id}: {exc}")
+                continue
+            if not bundle:
+                skipped += 1
+                continue
+            archived_bundles.append(bundle)
+            try:
+                storage.upsert_session(bundle.session)
+                storage.upsert_messages(bundle.session.id, bundle.messages)
+            except Exception as exc:
+                storage_errors.append(f"{pid}/{f.external_id}: {exc}")
+                continue
+            new_file_entries[f.file_path] = {
+                "mtimeMs": f.mtime_ms,
+                "size": f.size,
+                "contentHash": bundle.session.content_hash,
+                "lastSyncedAt": _now_iso(),
+                "sessionId": bundle.session.id,
+            }
+            if is_update:
+                synced_updated += 1
+            else:
+                synced_new += 1
     finally:
-        storage.close()
+        close_error: str | None = None
+        try:
+            storage.close()
+        except Exception as exc:
+            close_error = str(exc)
 
+    if close_error:
+        storage_errors.append(f"close/push: {close_error}")
+        # Nothing was durably written for this batch: keep every file pending for the next run.
+        new_file_entries = {}
+        synced_new = synced_updated = 0
+
+    state["files"].update(new_file_entries)
     synced = synced_new + synced_updated
     now = _now_iso()
     state["lastSyncAt"] = now
     if isinstance(storage, MultiStorageAdapter):
+        failed_names = storage.failed_adapter_names()
         for rep in storage.reports:
             prev_dest = state["destinations"].get(rep.adapter_name, {})
+            ok = rep.ok and rep.adapter_name not in failed_names
+            adapter_errors = [f.error for f in storage.failures if f.adapter_name == rep.adapter_name]
             state["destinations"][rep.adapter_name] = {
-                "lastSuccessAt": now if rep.ok else prev_dest.get("lastSuccessAt"),
-                "lastError": None if rep.ok else rep.error,
-                "syncedCount": prev_dest.get("syncedCount", 0) + (synced if rep.ok else 0),
+                "lastSuccessAt": now if ok else prev_dest.get("lastSuccessAt"),
+                "lastError": None if ok else (rep.error or "; ".join(adapter_errors[:3]) or "unknown error"),
+                "syncedCount": prev_dest.get("syncedCount", 0) + (synced if ok else 0),
             }
+        for rep in storage.connect_failures:
+            storage_errors.append(f"{rep.adapter_name}: could not connect: {rep.error}")
     else:
         prev_dest = state["destinations"].get(storage.name, {})
+        ok = not storage_errors
         state["destinations"][storage.name] = {
-            "lastSuccessAt": now,
+            "lastSuccessAt": now if ok else prev_dest.get("lastSuccessAt"),
+            "lastError": None if ok else storage_errors[0],
             "syncedCount": prev_dest.get("syncedCount", 0) + synced,
         }
 
@@ -375,15 +408,23 @@ def _run_sync_impl(full: bool = False, provider: str | None = None, dry_run: boo
             pass
     get_logs_dir().mkdir(parents=True, exist_ok=True)
     with open(get_logs_dir() / "sync.log", "a", encoding="utf-8") as lf:
-        lf.write(f"[{now}] synced={synced} skipped={skipped} errors={len(errors)} storage={storage.name}\n")
+        lf.write(
+            f"[{now}] synced={synced} skipped={skipped} errors={len(errors)} "
+            f"storage_errors={len(storage_errors)} storage={storage.name}\n"
+        )
 
     console.print(f"[green]✓ Synced {synced} session(s) ({synced_new} new, {synced_updated} updated) to [bold]{storage.name}[/bold][/green]")
     dash_url = os.environ.get("MEMMIX_DASHBOARD_URL") or config.get("dashboardUrl") or DEFAULT_DASHBOARD_URL
     console.print(f"[dim]  View in dashboard: {dash_url} (or run `memmix-py open`)[/dim]")
     if errors:
-        console.print(f"[yellow]⚠ {len(errors)} session(s) had errors:[/yellow]")
+        console.print(f"[yellow]⚠ {len(errors)} session(s) could not be parsed:[/yellow]")
         for e in errors[:10]:
             console.print(f"  [dim]- {e}[/dim]")
+    if storage_errors:
+        console.print(f"[red]✗ {len(storage_errors)} storage failure(s); affected sessions stay pending:[/red]")
+        for e in storage_errors[:10]:
+            console.print(f"  [red]- {e}[/red]")
+        raise SyncFailedError(f"{len(storage_errors)} storage destination failure(s) during sync")
 
 
 @cli.command()
@@ -393,6 +434,44 @@ def _run_sync_impl(full: bool = False, provider: str | None = None, dry_run: boo
 def sync(full: bool, provider: str | None, dry_run: bool) -> None:
     """Sync new and updated conversations to your configured storage."""
     _run_sync_impl(full=full, provider=provider, dry_run=dry_run)
+
+
+WATCHED_SUFFIXES = (".jsonl", ".json", ".md", ".vscdb")
+
+
+def is_watched_path(event: Any) -> bool:
+    paths = [str(getattr(event, "src_path", "") or ""), str(getattr(event, "dest_path", "") or "")]
+    return any(p.endswith(WATCHED_SUFFIXES) for p in paths if p)
+
+
+class CoalescingRunner:
+    """Run ``fn`` without overlap; a trigger that arrives mid-run schedules exactly one more run."""
+
+    def __init__(self, fn) -> None:
+        self._fn = fn
+        self._lock = threading.Lock()
+        self._running = False
+        self._pending = False
+
+    def trigger(self) -> None:
+        with self._lock:
+            if self._running:
+                self._pending = True
+                return
+            self._running = True
+        try:
+            while True:
+                self._fn()
+                with self._lock:
+                    if not self._pending:
+                        self._running = False
+                        return
+                    self._pending = False
+        except BaseException:
+            with self._lock:
+                self._running = False
+                self._pending = False
+            raise
 
 
 @cli.command()
@@ -419,19 +498,18 @@ def watch(debounce: int) -> None:
 
     lock = threading.Lock()
     timer_holder: dict[str, threading.Timer | None] = {"t": None}
-
-    def trigger() -> None:
+    def run_once() -> None:
         try:
             _run_sync_impl()
         except Exception as exc:
             console.print(f"[red]Watch sync failed:[/red] {exc}")
 
+    runner = CoalescingRunner(run_once)
+    trigger = runner.trigger
+
     class Handler(FileSystemEventHandler):
         def on_any_event(self, event) -> None:
-            if event.is_directory:
-                return
-            src = str(event.src_path)
-            if not (src.endswith(".jsonl") or src.endswith(".md")):
+            if event.is_directory or not is_watched_path(event):
                 return
             with lock:
                 if timer_holder["t"] is not None:
@@ -777,10 +855,10 @@ def _open_dashboard_impl(url: str | None, local: bool, print_only: bool) -> None
     console.print(f"\n[bold]Memmix Dashboard:[/bold] [cyan]{target}[/cyan]\n")
     if print_only:
         return
-    if webbrowser.open(target):
-        console.print("[dim]Opened in your default browser. Sign in and connect your GitHub / MongoDB / PostgreSQL source.[/dim]")
-    else:
-        console.print("[yellow]Could not auto-open browser. Paste the URL above into your browser.[/yellow]")
+    if not open_http_url(target):
+        console.print("[yellow]Could not auto-open browser (only http(s) URLs are opened). Paste the URL above into your browser.[/yellow]")
+        return
+    console.print("[dim]Opened in your default browser. Sign in and connect your GitHub / MongoDB / PostgreSQL source.[/dim]")
 
 
 @cli.command("open")
@@ -917,4 +995,8 @@ def help_cmd(ctx: click.Context, command_name: str | None) -> None:
 
 
 def main() -> None:
+    # Redirected output on Windows defaults to cp1252, which cannot print the status symbols.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure") and (stream.encoding or "").lower() != "utf-8":
+            stream.reconfigure(encoding="utf-8", errors="replace")
     cli()

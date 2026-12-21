@@ -14,6 +14,33 @@ import { renderSessionMarkdown } from './markdown.js';
 
 const execFileAsync = promisify(execFile);
 
+const SAFE_DEVICE_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
+
+/** Make a deviceId safe to use as a single path segment inside the backup repo. */
+export function sanitizeDeviceIdForPath(deviceId: string): string {
+  if (SAFE_DEVICE_ID_RE.test(deviceId) && deviceId !== '.' && deviceId !== '..') return deviceId;
+  let safe = String(deviceId ?? '')
+    .replace(/[^A-Za-z0-9._-]/g, '_')
+    .slice(0, 64);
+  if (!safe || safe === '.' || safe === '..') safe = safe.replace(/\./g, '_') || '_';
+  return safe;
+}
+
+/** Build env vars that inject git config without exposing values in argv (visible via ps). */
+function gitConfigEnv(entries: Array<[string, string]>): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  if (entries.length === 0) return env;
+  const existing = Number.parseInt(env.GIT_CONFIG_COUNT || '0', 10);
+  let count = Number.isFinite(existing) && existing > 0 ? existing : 0;
+  for (const [key, value] of entries) {
+    env[`GIT_CONFIG_KEY_${count}`] = key;
+    env[`GIT_CONFIG_VALUE_${count}`] = value;
+    count += 1;
+  }
+  env.GIT_CONFIG_COUNT = String(count);
+  return env;
+}
+
 export interface GitHubStorageOptions {
   repo: string; // e.g. "RaghavOG/memmix-backup"
   branch?: string;
@@ -47,13 +74,14 @@ export class GitHubStorageAdapter implements StorageAdapter {
   }
 
   private async runGit(args: string[], cwd = this.repoDir): Promise<string> {
-    const extraArgs: string[] = [];
+    const configEntries: Array<[string, string]> = [];
     if (this.options.token) {
       const basic = Buffer.from(`x-access-token:${this.options.token}`, 'utf8').toString('base64');
-      extraArgs.push('-c', `http.https://github.com/.extraheader=AUTHORIZATION: basic ${basic}`);
+      configEntries.push(['http.https://github.com/.extraheader', `AUTHORIZATION: basic ${basic}`]);
     }
-    const { stdout } = await execFileAsync('git', [...extraArgs, ...args], {
+    const { stdout } = await execFileAsync('git', args, {
       cwd,
+      env: gitConfigEnv(configEntries),
       maxBuffer: 10 * 1024 * 1024,
     });
     return stdout.trim();
@@ -85,7 +113,9 @@ export class GitHubStorageAdapter implements StorageAdapter {
       }
     } else {
       await this.runGit(['remote', 'set-url', 'origin', remoteUrl]);
-      await this.runGit(['fetch', 'origin']).catch(() => undefined);
+      await this.runGit(['fetch', 'origin']).catch((err) => {
+        console.warn(`[memmix] git fetch failed for ${this.options.repo}: ${errorMessage(err)}`);
+      });
       const hasRemoteBranch = await this.runGit(['rev-parse', '--verify', `origin/${this.branch}`])
         .then(() => true)
         .catch(() => false);
@@ -93,7 +123,9 @@ export class GitHubStorageAdapter implements StorageAdapter {
         await this.runGit(['checkout', this.branch]).catch(async () => {
           await this.runGit(['checkout', '-b', this.branch, `origin/${this.branch}`]);
         });
-        await this.runGit(['pull', '--rebase', 'origin', this.branch]).catch(() => undefined);
+        await this.runGit(['pull', '--rebase', 'origin', this.branch]).catch((err) => {
+          console.warn(`[memmix] git pull --rebase failed for ${this.options.repo}: ${errorMessage(err)}`);
+        });
       }
     }
 
@@ -133,7 +165,7 @@ export class GitHubStorageAdapter implements StorageAdapter {
     if (!session || !messages) return;
 
     const safeExternal = session.externalId.replace(/[^a-z0-9._-]/gi, '_');
-    const relDir = path.posix.join('devices', session.deviceId, session.provider, safeExternal);
+    const relDir = path.posix.join('devices', sanitizeDeviceIdForPath(session.deviceId), session.provider, safeExternal);
     const sessionDir = path.join(this.repoDir, relDir);
     await fs.mkdir(sessionDir, { recursive: true });
 
@@ -171,7 +203,7 @@ export class GitHubStorageAdapter implements StorageAdapter {
   private async updateDeviceIndex(session: NormalizedSession, relativePath: string): Promise<void> {
     const indexDir = path.join(this.repoDir, 'index', 'devices');
     await fs.mkdir(indexDir, { recursive: true });
-    const indexPath = path.join(indexDir, `${session.deviceId}.json`);
+    const indexPath = path.join(indexDir, `${sanitizeDeviceIdForPath(session.deviceId)}.json`);
 
     let existing: SessionIndexEntry[] = [];
     try {
@@ -223,4 +255,10 @@ export class GitHubStorageAdapter implements StorageAdapter {
     await this.runGit(['branch', '-M', this.branch]).catch(() => undefined);
     await this.runGit(['push', '-u', 'origin', this.branch]);
   }
+}
+
+function errorMessage(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  // Never echo an auth header if git included it in an error message.
+  return msg.replace(/AUTHORIZATION: basic [A-Za-z0-9+/=]+/gi, 'AUTHORIZATION: basic [REDACTED]');
 }

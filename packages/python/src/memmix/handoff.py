@@ -31,8 +31,15 @@ def encode_claude_project_path(cwd: str) -> str:
     return re.sub(r"[^a-zA-Z0-9]", "-", cwd)
 
 
-def _format_message_for_handoff(m: NormalizedMessage, include_tools: bool = False) -> str:
+HANDOFF_TARGETS: tuple[str, ...] = ("claude-code", "codex", "antigravity")
+
+
+def _format_message_for_handoff(
+    m: NormalizedMessage, include_tools: bool = False, include_thinking: bool = False
+) -> str:
     parts: list[str] = []
+    if include_thinking and m.thinking and m.thinking.strip():
+        parts.append(f"[Thinking]\n{m.thinking.strip()}")
     if m.content and m.content.strip():
         parts.append(m.content.strip())
     if include_tools and m.tool_calls:
@@ -94,26 +101,40 @@ def select_handoff_messages(
         filtered.append(cleaned)
 
     all_user_prompts = [m for m in filtered if m.role == "user" and m.content.strip()]
+    max_messages = max(1, int(max_messages))
 
     if len(filtered) <= max_messages:
         conversation = filtered
     else:
-        keep_ids: set[str] = set()
+        # Anchors: every earlier user prompt plus the last substantive assistant reply to it.
+        anchors: list[list[int]] = []
         for i, msg in enumerate(filtered):
             if msg.role == "user":
-                keep_ids.add(msg.id)
-                last_assistant_id: str | None = None
+                group = [i]
+                last_assistant: int | None = None
                 for j in range(i + 1, len(filtered)):
                     if filtered[j].role == "user":
                         break
                     if filtered[j].role == "assistant" and filtered[j].content.strip():
-                        last_assistant_id = filtered[j].id
-                if last_assistant_id:
-                    keep_ids.add(last_assistant_id)
-        tail_budget = max(20, max_messages - len(keep_ids))
-        for m in filtered[-tail_budget:]:
-            keep_ids.add(m.id)
-        conversation = [m for m in filtered if m.id in keep_ids]
+                        last_assistant = j
+                if last_assistant is not None:
+                    group.append(last_assistant)
+                anchors.append(group)
+        anchor_count = sum(len(g) for g in anchors)
+        # Keep the most recent tail, then spend the remaining budget on anchors (newest first),
+        # never exceeding max_messages in total.
+        tail_len = min(len(filtered), max(1, max_messages // 2, max_messages - anchor_count))
+        tail_start = len(filtered) - tail_len
+        keep: set[int] = set(range(tail_start, len(filtered)))
+        for group in reversed(anchors):
+            for idx in group:
+                if len(keep) >= max_messages:
+                    break
+                if idx < tail_start:
+                    keep.add(idx)
+            if len(keep) >= max_messages:
+                break
+        conversation = [filtered[i] for i in sorted(keep)]
 
     return {
         "latest_summary": latest_summary,
@@ -196,8 +217,11 @@ def perform_handoff(
     include_tools: bool = False,
     include_thinking: bool = False,
 ) -> HandoffResult:
+    if target_provider not in HANDOFF_TARGETS:
+        raise ValueError(f"Unknown handoff target provider: {target_provider!r} (expected one of {', '.join(HANDOFF_TARGETS)})")
     session = bundle.session
     messages = bundle.messages
+    max_messages = max(1, int(max_messages))
     selection = select_handoff_messages(
         messages,
         max_messages=max_messages,
@@ -206,6 +230,8 @@ def perform_handoff(
     )
     latest_summary: NormalizedMessage | None = selection["latest_summary"]  # type: ignore[assignment]
     conversation: list[NormalizedMessage] = selection["conversation"]  # type: ignore[assignment]
+    if latest_summary is not None and len(conversation) >= max_messages:
+        conversation = conversation[len(conversation) - (max_messages - 1):] if max_messages > 1 else []
     selected: list[NormalizedMessage] = ([latest_summary] if latest_summary else []) + conversation
     if cwd:
         resolved_cwd = str(Path(cwd).resolve())
@@ -266,7 +292,7 @@ def perform_handoff(
 
         parent_uuid = root_uuid
         for msg in selected:
-            formatted = _format_message_for_handoff(msg, include_tools=include_tools)
+            formatted = _format_message_for_handoff(msg, include_tools=include_tools, include_thinking=include_thinking)
             if not formatted:
                 continue
             role = "user" if msg.role == "user" else "assistant"
@@ -331,7 +357,7 @@ def perform_handoff(
         ]
 
         for msg in selected:
-            formatted = _format_message_for_handoff(msg, include_tools=include_tools)
+            formatted = _format_message_for_handoff(msg, include_tools=include_tools, include_thinking=include_thinking)
             if not formatted:
                 continue
             role = "user" if msg.role == "user" else "assistant"

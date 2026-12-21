@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 
-from ..redact import sanitize_text
+from ..redact import sanitize_text, sanitize_value
 from ..types import (
     DiscoveredSessionFile,
     NormalizedArtifact,
@@ -14,7 +14,7 @@ from ..types import (
     ProviderDetectionResult,
     SessionBundle,
 )
-from .utils import derive_title, iso_from_mtime, read_jsonl_lines, sha256
+from .utils import compute_content_hash, derive_title, iso_from_mtime, read_jsonl_lines, sha256
 
 
 class AntigravityProvider:
@@ -140,7 +140,7 @@ class AntigravityProvider:
                             id=tc.get("id"),
                             name=str(tc.get("name") or tc.get("tool_name") or "tool"),
                             status=tc.get("status"),
-                            input=tc.get("input") or tc.get("arguments") or tc.get("args"),
+                            input=sanitize_value(tc.get("input") or tc.get("arguments") or tc.get("args"), redact),
                             output=out_str,
                         )
                     )
@@ -166,8 +166,12 @@ class AntigravityProvider:
         artifacts = self._read_artifacts(file.artifacts_dir, redact)
         started_at = messages[0].created_at
         last_msg_at = messages[-1].created_at
-        title = derive_title(first_user_prompt, f"Antigravity {file.external_id[:8]}")
-        content_hash = sha256(json.dumps({"messagesCount": len(messages), "lastMessageAt": last_msg_at, "artifacts": len(artifacts)}))
+        title = sanitize_text(derive_title(first_user_prompt, f"Antigravity {file.external_id[:8]}"), redact=redact)
+        content_hash = compute_content_hash(
+            messages,
+            redact,
+            {"title": title, "artifacts": [[a.filename, sha256(a.content)] for a in artifacts]},
+        )
 
         session = NormalizedSession(
             id=session_id,

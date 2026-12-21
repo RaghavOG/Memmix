@@ -12,7 +12,7 @@ import type {
   ProviderDetectionResult,
   SessionBundle,
 } from '../types.js';
-import { deriveTitle, fileExists, readJsonlLines, sha256 } from './utils.js';
+import { computeContentHash, deriveTitle, fileExists, readJsonlLines, sanitizeTitle, sanitizeToolCalls } from './utils.js';
 
 interface AntigravityLine {
   step_index?: number;
@@ -193,8 +193,9 @@ export class AntigravityProvider implements ProviderAdapter {
     const artifacts = await this.readArtifacts(file.artifactsDir, options.redact);
     const startedAt = messages[0]?.createdAt || new Date(file.mtimeMs).toISOString();
     const lastMessageAt = messages[messages.length - 1]?.createdAt || startedAt;
-    const title = deriveTitle(firstUserPrompt, `Antigravity ${file.externalId.slice(0, 8)}`);
-    const contentHash = sha256(JSON.stringify({ messagesCount: messages.length, lastMessageAt, artifacts: artifacts.length }));
+    for (const m of messages) m.toolCalls = sanitizeToolCalls(m.toolCalls, options.redact);
+    const title = sanitizeTitle(deriveTitle(firstUserPrompt, `Antigravity ${file.externalId.slice(0, 8)}`), options.redact);
+    const contentHash = computeContentHash(messages, options.redact, { title, artifacts });
 
     const session: NormalizedSession = {
       id: sessionId,

@@ -9,6 +9,7 @@ import {
   MultiStorageAdapter,
   saveSyncState,
   type DiscoveredSessionFile,
+  type FileSyncCursor,
   type ProviderId,
   type SessionBundle,
 } from '@memmix/core';
@@ -16,12 +17,41 @@ import pc from 'picocolors';
 import { buildStorageAdapter } from '../storage-factory.js';
 import { resolveDashboardUrl } from './open.js';
 
-export async function runSync(opts: { full?: boolean; provider?: string; dryRun?: boolean }): Promise<void> {
+export interface SyncRunResult {
+  ok: boolean;
+  synced: number;
+  skipped: number;
+  /** Per-session parse/write errors. */
+  errors: string[];
+  /** Storage destination failures (connect, write, close/push). */
+  storageFailures: string[];
+}
+
+export interface SyncOptions {
+  full?: boolean;
+  provider?: string;
+  dryRun?: boolean;
+  /** Set process.exitCode = 1 when a storage destination fails (default true; the local server passes false). */
+  setExitCode?: boolean;
+}
+
+/** CLI entry point for `memmix sync` (exits non-zero when any storage destination failed). */
+export async function runSync(opts: SyncOptions): Promise<void> {
+  await performSync(opts);
+}
+
+export async function performSync(opts: SyncOptions): Promise<SyncRunResult> {
+  const result: SyncRunResult = { ok: true, synced: 0, skipped: 0, errors: [], storageFailures: [] };
+  const fail = () => {
+    result.ok = false;
+    if (opts.setExitCode !== false) process.exitCode = 1;
+  };
   const config = await loadConfig();
   if (!config) {
     console.error(pc.red('No Memmix configuration found. Run `memmix init` first.'));
-    process.exitCode = 1;
-    return;
+    result.storageFailures.push('No Memmix configuration found');
+    fail();
+    return result;
   }
 
   const state = await loadSyncState();
@@ -47,7 +77,7 @@ export async function runSync(opts: { full?: boolean; provider?: string; dryRun?
 
   if (pending.length === 0) {
     console.log(pc.green('✓ Everything is already up to date (0 changed sessions).'));
-    return;
+    return result;
   }
 
   console.log(
@@ -63,7 +93,7 @@ export async function runSync(opts: { full?: boolean; provider?: string; dryRun?
     if (pending.length > 25) {
       console.log(pc.dim(`  ...and ${pending.length - 25} more`));
     }
-    return;
+    return result;
   }
 
   const storage = await buildStorageAdapter(config);
@@ -72,8 +102,12 @@ export async function runSync(opts: { full?: boolean; provider?: string; dryRun?
   let syncedNew = 0;
   let syncedUpdated = 0;
   let skipped = 0;
-  const errors: string[] = [];
+  const errors = result.errors;
+  const storageFailures = result.storageFailures;
   const archivedBundles: SessionBundle[] = [];
+  // Cursors are only committed once every destination (including close/push) succeeded.
+  const pendingCursors: Array<{ filePath: string; cursor: FileSyncCursor; isUpdate: boolean }> = [];
+  let closeError: string | undefined;
 
   try {
     for (const item of pending) {
@@ -90,41 +124,72 @@ export async function runSync(opts: { full?: boolean; provider?: string; dryRun?
           continue;
         }
         archivedBundles.push(bundle);
-        await storage.upsertSession(bundle.session);
-        await storage.upsertMessages(bundle.session.id, bundle.messages);
-        state.files[item.file.filePath] = {
-          mtimeMs: item.file.mtimeMs,
-          size: item.file.size,
-          contentHash: bundle.session.contentHash,
-          lastSyncedAt: new Date().toISOString(),
-          sessionId: bundle.session.id,
-        };
-        if (isUpdate) syncedUpdated++;
-        else syncedNew++;
+        try {
+          await storage.upsertSession(bundle.session);
+          await storage.upsertMessages(bundle.session.id, bundle.messages);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          storageFailures.push(`${item.providerId}/${item.file.externalId}: ${msg}`);
+          continue;
+        }
+        pendingCursors.push({
+          filePath: item.file.filePath,
+          isUpdate,
+          cursor: {
+            mtimeMs: item.file.mtimeMs,
+            size: item.file.size,
+            contentHash: bundle.session.contentHash,
+            lastSyncedAt: new Date().toISOString(),
+            sessionId: bundle.session.id,
+          },
+        });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         errors.push(`${item.providerId}/${item.file.externalId}: ${msg}`);
       }
     }
   } finally {
-    await storage.close();
+    try {
+      await storage.close();
+    } catch (err) {
+      closeError = err instanceof Error ? err.message : String(err);
+      storageFailures.push(`${storage.name} close/push: ${closeError}`);
+    }
   }
 
+  if (!closeError) {
+    for (const p of pendingCursors) {
+      state.files[p.filePath] = p.cursor;
+      if (p.isUpdate) syncedUpdated++;
+      else syncedNew++;
+    }
+  }
   const synced = syncedNew + syncedUpdated;
+  result.synced = synced;
+  result.skipped = skipped;
+  if (storage instanceof MultiStorageAdapter) {
+    for (const rep of storage.reports) {
+      if (!rep.ok) storageFailures.push(`${rep.adapterName} connect: ${rep.error}`);
+    }
+  }
 
   const now = new Date().toISOString();
   state.lastSyncAt = now;
   if (storage instanceof MultiStorageAdapter) {
     for (const rep of storage.reports) {
+      const adapterFailure = storage.failures.find((f) => f.adapterName === rep.adapterName);
+      const ok = rep.ok && !adapterFailure;
       state.destinations[rep.adapterName] = {
-        lastSuccessAt: rep.ok ? now : state.destinations[rep.adapterName]?.lastSuccessAt,
-        lastError: rep.ok ? undefined : rep.error,
-        syncedCount: (state.destinations[rep.adapterName]?.syncedCount ?? 0) + (rep.ok ? synced : 0),
+        lastSuccessAt: ok ? now : state.destinations[rep.adapterName]?.lastSuccessAt,
+        lastError: ok ? undefined : rep.error || adapterFailure?.error,
+        syncedCount: (state.destinations[rep.adapterName]?.syncedCount ?? 0) + (ok ? synced : 0),
       };
     }
   } else {
+    const ok = storageFailures.length === 0;
     state.destinations[storage.name] = {
-      lastSuccessAt: now,
+      lastSuccessAt: ok ? now : state.destinations[storage.name]?.lastSuccessAt,
+      lastError: ok ? undefined : storageFailures[0],
       syncedCount: (state.destinations[storage.name]?.syncedCount ?? 0) + synced,
     };
   }
@@ -134,7 +199,7 @@ export async function runSync(opts: { full?: boolean; provider?: string; dryRun?
     await archiveBundlesToVault(archivedBundles).catch(() => undefined);
   }
 
-  const logLine = `[${now}] synced=${synced} skipped=${skipped} errors=${errors.length} storage=${storage.name}\n`;
+  const logLine = `[${now}] synced=${synced} skipped=${skipped} errors=${errors.length} storageFailures=${storageFailures.length} storage=${storage.name}\n`;
   await fs.appendFile(path.join(getLogsDir(), 'sync.log'), logLine, 'utf8').catch(() => undefined);
 
   console.log(
@@ -149,4 +214,11 @@ export async function runSync(opts: { full?: boolean; provider?: string; dryRun?
     console.warn(pc.yellow(`⚠ ${errors.length} session(s) had errors:`));
     for (const e of errors.slice(0, 10)) console.warn(pc.dim(`  - ${e}`));
   }
+  if (storageFailures.length > 0) {
+    console.error(pc.red(`✗ ${storageFailures.length} storage destination failure(s); affected sessions were not marked as synced:`));
+    for (const e of storageFailures.slice(0, 10)) console.error(pc.dim(`  - ${e}`));
+    if (closeError) console.error(pc.dim('  Nothing from this run was marked as synced; it will be retried next time.'));
+    fail();
+  }
+  return result;
 }
