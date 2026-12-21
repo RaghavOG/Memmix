@@ -413,8 +413,38 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         window.__memmixToast = setTimeout(function () { el.style.display = 'none'; }, 3000);
       }
 
+      var MEMMIX_TOKEN = (function () {
+        var m = document.querySelector('meta[name="memmix-token"]');
+        return m ? m.getAttribute('content') || '' : '';
+      })();
+
+      // Single fetch wrapper: every request carries the per-launch token; writes are JSON.
+      function authFetch(path, opts) {
+        opts = opts || {};
+        var headers = {};
+        if (opts.headers) {
+          Object.keys(opts.headers).forEach(function (k) { headers[k] = opts.headers[k]; });
+        }
+        headers['X-Memmix-Token'] = MEMMIX_TOKEN;
+        var method = (opts.method || 'GET').toUpperCase();
+        if (method !== 'GET' && method !== 'HEAD') {
+          var hasType = Object.keys(headers).some(function (k) { return k.toLowerCase() === 'content-type'; });
+          if (!hasType) headers['Content-Type'] = 'application/json';
+          if (opts.body === undefined) opts.body = '{}';
+        }
+        var merged = {};
+        Object.keys(opts).forEach(function (k) { merged[k] = opts[k]; });
+        merged.headers = headers;
+        merged.credentials = 'same-origin';
+        return fetch(path, merged);
+      }
+
+      function artifactUrl(filePath) {
+        return '/api/artifact?path=' + encodeURIComponent(filePath) + '&token=' + encodeURIComponent(MEMMIX_TOKEN);
+      }
+
       function api(path, opts) {
-        return fetch(path, opts).then(function (r) {
+        return authFetch(path, opts).then(function (r) {
           return r.json().then(function (d) {
             if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
             return d;
@@ -653,7 +683,8 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         }).then(function (r) {
           toast('Claude Code responded');
           if (inp) inp.value = '';
-          openSession(sessionId);
+          // Open the transcript that actually got the reply (Claude may write it under another id).
+          openSession(r.sessionId || sessionId);
           showModal('Claude Code Reply', '<div class="code-box">' + esc(r.output || 'Completed.') + '</div>');
         }).catch(function (e) {
           toast('Prompt failed: ' + e.message);
@@ -747,7 +778,7 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
                 : s.isLive
                   ? '<span class="badge b-live"><span class="dot"></span> running</span>'
                   : '<span class="mono" style="font-size:10px; color:var(--dim);">' + relTime(s.lastMessageAt) + '</span>';
-              return '<div class="card card-click" onclick="window.__openSess(&#39;' + esc(s.id) + '&#39;)">' +
+              return '<div class="card card-click" data-action="open-sess" data-id="' + esc(s.id) + '\">' +
                 '<div class="row">' + provBadge(s.provider) + '<span class="mono" style="font-size:10px; color:var(--dim);">' + fmtDur(s.elapsedSec) + '</span></div>' +
                 '<div style="font-weight:600; margin-top:7px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + esc(s.title) + '</div>' +
                 '<div style="margin-top:4px;">' + statusChip + '</div>' +
@@ -770,7 +801,7 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
               '<div class="row" style="margin-bottom:10px;"><strong style="font-size:13px;">Continue Where You Left Off</strong><button class="btn" onclick="window.__setView(&#39;sessions&#39;)">All →</button></div>' +
               '<div style="display:flex; flex-direction:column; gap:8px;">' +
                 (o.continueList || []).map(function (s) {
-                  return '<div class="card-click" style="border:1px solid var(--border); padding:8px 10px; background:var(--card-sub);" onclick="window.__openSess(&#39;' + esc(s.id) + '&#39;)">' +
+                  return '<div class="card-click" style="border:1px solid var(--border); padding:8px 10px; background:var(--card-sub);" data-action="open-sess" data-id="' + esc(s.id) + '\">' +
                     '<div class="row">' + provBadge(s.provider) + '<span class="mono" style="font-size:10px; color:var(--dim);">' + relTime(s.lastMessageAt) + '</span></div>' +
                     '<div style="font-weight:500; margin-top:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + esc(s.title) + '</div>' +
                     '<div class="mono" style="font-size:10px; color:var(--dim); margin-top:3px;">' + s.userPromptCount + ' prompts · ' + s.messageCount + ' events' + (s.compactionCount ? ' · compacted' : '') + '</div>' +
@@ -801,7 +832,7 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
               '<div class="row" style="margin-bottom:10px;"><strong style="font-size:13px;">Needs Attention &amp; Sources</strong><button class="btn" onclick="window.__setView(&#39;vault&#39;)">Vault →</button></div>' +
               '<div style="display:flex; flex-direction:column; gap:8px;">' +
                 (o.attention || []).slice(0, 3).map(function (a) {
-                  return '<div class="card-click" onclick="window.__setView(&#39;' + a.actionView + '&#39;)" style="border:1px solid rgba(245,158,11,0.4); background:rgba(245,158,11,0.08); padding:8px 10px;">' +
+                  return '<div class="card-click" data-action="set-view" data-view="' + esc(a.actionView) + '" style="border:1px solid rgba(245,158,11,0.4); background:rgba(245,158,11,0.08); padding:8px 10px;">' +
                     '<div style="font-size:11.5px; font-weight:600; color:#f59e0b;">' + esc(a.title) + '</div>' +
                     '<div style="font-size:11px; color:var(--muted); margin-top:2px;">' + esc(a.detail) + '</div>' +
                   '</div>';
@@ -867,7 +898,7 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
           var act = state.selectedSessionId === s.id ? 'active' : '';
           var icon = PROV_ICONS[s.provider] || '';
           var colorCls = 'b-' + s.provider;
-          return '<button class="sess-item ' + act + '" onclick="window.__openSess(&#39;' + esc(s.id) + '&#39;)">' +
+          return '<button class="sess-item ' + act + '" data-action="open-sess" data-id="' + esc(s.id) + '\">' +
             '<div class="row" style="gap:6px; flex-wrap:nowrap;">' +
               '<span class="badge ' + colorCls + '" style="padding:1px 5px; font-size:9.5px;">' + icon + '<span>' + esc(PROV_NAMES[s.provider] || s.provider) + '</span></span>' +
               '<span class="mono" style="font-size:9.5px; color:var(--dim); white-space:nowrap;">' + relTime(s.lastMessageAt) + '</span>' +
@@ -999,7 +1030,7 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
             (sr ? '<div class="mono" style="font-size:11px; color:var(--muted); margin-top:8px;">Engine: <strong>' + esc(sr.engine || 'fts5') + '</strong> · Searched ' + sr.totalMessagesSearched.toLocaleString() + ' messages across ' + sr.totalSessionsSearched + ' sessions in <strong style="color:#10b981;">' + sr.elapsedMs + ' ms</strong> · ' + sr.matches.length + ' matches shown</div>' : '<div class="mono" style="font-size:11px; color:var(--dim); margin-top:8px;">Persistent SQLite FTS5 index across every local tool conversation, error trace, and imported chat.</div>') +
           '</div>' +
           (sr && sr.matches ? sr.matches.map(function (m) {
-            return '<div class="card card-click" onclick="window.__openSess(&#39;' + esc(m.sessionId) + '&#39;)">' +
+            return '<div class="card card-click" data-action="open-sess" data-id="' + esc(m.sessionId) + '\">' +
               '<div class="row">' + provBadge(m.provider) + '<span class="pill">' + esc(m.role.toUpperCase()) + '</span><span class="mono" style="font-size:10px; color:var(--dim);">' + relTime(m.createdAt) + '</span></div>' +
               '<div style="font-weight:600; margin-top:6px;">' + esc(m.title) + '</div>' +
               '<div class="code-box" style="margin-top:8px; font-size:11.5px;">' + esc(m.snippet) + '</div>' +
@@ -1054,7 +1085,7 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
       function renderProjects() {
         return '<div class="grid cols-3">' +
           (state.projects || []).map(function (p) {
-            return '<div class="card card-click" onclick="window.__openSess(&#39;' + esc(p.latestSessionId) + '&#39;)">' +
+            return '<div class="card card-click" data-action="open-sess" data-id="' + esc(p.latestSessionId) + '\">' +
               '<div class="row"><strong>' + esc(p.name) + '</strong><span class="pill">' + p.sessionCount + ' chats</span></div>' +
               '<div class="mono" style="font-size:10.5px; color:var(--dim); margin-top:4px; word-break:break-all;">' + esc(p.projectPath) + '</div>' +
               '<div class="row" style="margin-top:10px; justify-content:flex-start; gap:6px;">' + (p.providers || []).map(provBadge).join('') + '</div>' +
@@ -1079,7 +1110,7 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
           '</div>' +
           '<div class="grid cols-2">' +
             (list.length ? list.map(function (f) {
-              return '<div class="card card-click" onclick="window.__openSess(&#39;' + esc(f.sessionId) + '&#39;)">' +
+              return '<div class="card card-click" data-action="open-sess" data-id="' + esc(f.sessionId) + '\">' +
                 '<div class="row">' + provBadge(f.provider) + '<span class="pill">' + esc(f.kind.toUpperCase()) + '</span><span class="mono" style="font-size:10px; color:var(--dim);">' + relTime(f.createdAt) + '</span></div>' +
                 '<div class="' + (f.kind === 'command' ? 'code-box' : 'msg-body') + '" style="margin-top:8px; font-size:12.5px;">' + esc(f.text) + '</div>' +
                 '<div class="mono" style="font-size:10px; color:var(--dim); margin-top:8px;">From: ' + esc(f.sessionTitle) + '</div>' +
@@ -1097,9 +1128,9 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         return '<div class="grid cols-3">' +
           items.map(function (it) {
             var body = it.kind === 'image' && it.filePath
-              ? '<img src="/api/artifact?path=' + encodeURIComponent(it.filePath) + '" alt="' + esc(it.filename) + '" style="width:100%; height:170px; object-fit:cover; border:1px solid var(--border); margin-top:8px;" />'
+              ? '<img src="' + esc(artifactUrl(it.filePath)) + '" alt="' + esc(it.filename) + '" style="width:100%; height:170px; object-fit:cover; border:1px solid var(--border); margin-top:8px;" />'
               : '<div class="code-box" style="margin-top:8px; max-height:170px; overflow:hidden; font-size:11px;">' + esc(it.previewText || it.filename) + '</div>';
-            return '<div class="card card-click" onclick="window.__openSess(&#39;' + esc(it.sessionId) + '&#39;)">' +
+            return '<div class="card card-click" data-action="open-sess" data-id="' + esc(it.sessionId) + '\">' +
               '<div class="row">' + provBadge(it.provider) + '<span class="pill">' + esc(it.filename) + '</span></div>' +
               body +
               '<div class="mono" style="font-size:10.5px; color:var(--muted); margin-top:8px;">' + esc(it.sessionTitle) + '</div>' +
@@ -1249,6 +1280,7 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
           toast('Session created');
           window.__closeModal();
           loadAll();
+          if (r.sessionId) openSession(r.sessionId);
           showModal('Session Reply', '<div class="code-box">' + esc(r.output || 'Session started.') + '</div>');
         }).catch(function (e) {
           toast('Failed: ' + e.message);
@@ -1346,21 +1378,60 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         }
       });
 
-      if (window.EventSource) {
-        try {
-          var es = new EventSource('/api/events');
-          es.addEventListener('update', function () { loadAll({ fromSse: true }); });
-          es.onerror = function () {
-            var b = document.getElementById('sse-badge');
-            if (b) b.innerHTML = '<span class="dot" style="background:#f59e0b;"></span> Reconnecting';
-          };
-          es.addEventListener('connected', function () {
-            var b = document.getElementById('sse-badge');
-            if (b) b.innerHTML = '<span class="dot"></span> Live SSE';
-          });
-        } catch (e) {
-          // SSE optional
+      // One delegated listener for data-* actions (no JS built inside HTML attributes).
+      document.addEventListener('click', function (e) {
+        var el = e.target && e.target.closest ? e.target.closest('[data-action]') : null;
+        if (!el) return;
+        var action = el.dataset.action;
+        if (action === 'open-sess' && el.dataset.id) {
+          window.__openSess(el.dataset.id);
+        } else if (action === 'set-view' && el.dataset.view) {
+          window.__setView(el.dataset.view);
         }
+      });
+
+      // Server-sent events over fetch (EventSource can't send the X-Memmix-Token header).
+      function setSseBadge(live) {
+        var b = document.getElementById('sse-badge');
+        if (!b) return;
+        b.innerHTML = live
+          ? '<span class="dot"></span> Live SSE'
+          : '<span class="dot" style="background:#f59e0b;"></span> Reconnecting';
+      }
+      function connectEvents() {
+        if (!window.ReadableStream || !window.TextDecoder) return;
+        authFetch('/api/events', { headers: { Accept: 'text/event-stream' } }).then(function (r) {
+          if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+          var reader = r.body.getReader();
+          var decoder = new TextDecoder();
+          var buf = '';
+          function pump() {
+            return reader.read().then(function (chunk) {
+              if (chunk.done) throw new Error('stream closed');
+              buf += decoder.decode(chunk.value, { stream: true });
+              var parts = buf.split('\\n\\n');
+              buf = parts.pop();
+              parts.forEach(function (block) {
+                var ev = '';
+                block.split('\\n').forEach(function (ln) {
+                  if (ln.indexOf('event:') === 0) ev = ln.slice(6).trim();
+                });
+                if (ev === 'connected') setSseBadge(true);
+                else if (ev === 'update') loadAll({ fromSse: true });
+              });
+              return pump();
+            });
+          }
+          return pump();
+        }).catch(function () {
+          setSseBadge(false);
+          setTimeout(connectEvents, 3000);
+        });
+      }
+      try {
+        connectEvents();
+      } catch (e) {
+        // SSE optional
       }
 
       loadAll();

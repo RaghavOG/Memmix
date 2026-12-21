@@ -10,7 +10,7 @@ import type {
   ProviderDetectionResult,
   SessionBundle,
 } from '../types.js';
-import { deriveTitle, fileExists, sha256 } from './utils.js';
+import { computeContentHash, deriveTitle, fileExists, sanitizeTitle, sanitizeToolCalls } from './utils.js';
 
 interface GeminiCliMessage {
   id?: string;
@@ -213,8 +213,9 @@ export class GeminiCliProvider implements ProviderAdapter {
 
     const startedAt = parsed.startTime || messages[0].createdAt;
     const lastMessageAt = parsed.lastUpdated || messages[messages.length - 1].createdAt;
-    const title = deriveTitle(firstUserText, `Gemini CLI ${file.externalId}`);
-    const contentHash = sha256(messages.map((m) => `${m.role}:${m.content}:${m.createdAt}`).join('|'));
+    for (const m of messages) m.toolCalls = sanitizeToolCalls(m.toolCalls, options.redact);
+    const title = sanitizeTitle(deriveTitle(firstUserText, `Gemini CLI ${file.externalId}`), options.redact);
+    const contentHash = computeContentHash(messages, options.redact, { title });
 
     return {
       session: {

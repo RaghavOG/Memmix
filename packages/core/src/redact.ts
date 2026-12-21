@@ -1,4 +1,7 @@
-const SECRET_PATTERNS: Array<{ name: string; regex: RegExp; replacement: string }> = [
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Replacer = string | ((substring: string, ...args: any[]) => string);
+
+const SECRET_PATTERNS: Array<{ name: string; regex: RegExp; replacement: Replacer }> = [
   // OpenAI / Anthropic / Stripe-like keys
   { name: 'openai-key', regex: /\bsk-(?:proj-|svcacct-|ant-api\d+-)?[A-Za-z0-9_-]{20,}\b/g, replacement: '[REDACTED:API_KEY]' },
   // GitHub tokens
@@ -17,10 +20,18 @@ const SECRET_PATTERNS: Array<{ name: string; regex: RegExp; replacement: string 
   { name: 'supabase-token', regex: /\bsbp_[A-Za-z0-9]{20,}\b/g, replacement: '[REDACTED:SUPABASE_TOKEN]' },
   { name: 'resend-key', regex: /\bre_[A-Za-z0-9_]{20,}\b/g, replacement: '[REDACTED:RESEND_KEY]' },
   { name: 'xai-key', regex: /\bxai-[A-Za-z0-9]{20,}\b/g, replacement: '[REDACTED:XAI_KEY]' },
-  // Database connection strings with embedded password
+  // Stripe secret / restricted / publishable keys
+  { name: 'stripe-key', regex: /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{10,}\b/g, replacement: '[REDACTED:STRIPE_KEY]' },
+  // JSON Web Tokens
+  {
+    name: 'jwt',
+    regex: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
+    replacement: '[REDACTED:JWT]',
+  },
+  // Database connection strings with embedded password (user may be empty, password may contain '/')
   {
     name: 'db-uri-password',
-    regex: /\b((?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|redis):\/\/[^:\s/@]+:)([^@\s/]+)(@[^\s'"]+)/gi,
+    regex: /\b((?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|mariadb|rediss?|amqps?):\/\/[^:\s/@]*:)([^\s'"]+)(@[^\s'"@/]+[^\s'"]*)/gi,
     replacement: '$1[REDACTED:PASSWORD]$3',
   },
   // Authorization Bearer headers
@@ -29,27 +40,154 @@ const SECRET_PATTERNS: Array<{ name: string; regex: RegExp; replacement: string 
     regex: /(\bAuthorization\s*:\s*Bearer\s+)[A-Za-z0-9\-._~+/]+=*/gi,
     replacement: '$1[REDACTED:BEARER]',
   },
-  // Private keys
+  // Bare "Bearer <token>" (token must look like a credential, not a word)
+  {
+    name: 'bearer-bare',
+    regex: /(\b[Bb]earer\s+)(?=[A-Za-z0-9\-._~+/]*[0-9._~+/-])[A-Za-z0-9\-._~+/]{12,}=*/g,
+    replacement: '$1[REDACTED:BEARER]',
+  },
+  // x-api-key headers
+  {
+    name: 'x-api-key-header',
+    regex: /(\bx-api-key\s*:\s*)(?!\[REDACTED)[^\s'",;]+/gi,
+    replacement: '$1[REDACTED:API_KEY]',
+  },
+  // Private keys (also redact an unterminated block to the end of the text)
   {
     name: 'private-key',
-    regex: /-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/g,
+    regex:
+      /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY-----[\s\S]*?(?:-----END (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY-----|$)/g,
     replacement: '[REDACTED:PRIVATE_KEY]',
   },
-  // .env-style sensitive assignments
+  // Inline assignments mid-line, e.g. "run export OPENAI_API_KEY=... then" (UPPER_CASE names only, to avoid prose).
+  {
+    name: 'inline-env-secret',
+    regex:
+      /(?<![A-Za-z0-9_])((?:export[ \t]+)?[A-Z][A-Z0-9_]{0,63}(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIALS?)[A-Z0-9_]{0,63}=)(?!\[REDACTED)(?!\$)(["']?)(?![0-9.]+(?:[\s"'`;&|]|$))[^\s"'`;&|]{8,}\2/g,
+    replacement: '$1$2[REDACTED:ENV_SECRET]$2',
+  },
+  // .env-style sensitive assignments (optional leading whitespace and `export `)
   {
     name: 'env-secret',
-    regex: /^([A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|ACCESS_KEY|PRIVATE_KEY|AUTH_KEY|CLIENT_SECRET|MASTER_KEY|COOKIE_SECRET|DATABASE_URL|POSTGRES_URL|MONGODB_URI)[A-Z0-9_]*\s*=\s*)(['"]?)([^\r\n'"]{8,})\2$/gm,
-    replacement: '$1[REDACTED:ENV_SECRET]',
+    regex: /^([ \t]*(?:export[ \t]+)?)([A-Za-z_][A-Za-z0-9_.-]{0,127})([ \t]*=[ \t]*)(['"]?)([^\r\n'"]+?)\4[ \t]*$/gm,
+    replacement: (match: string, lead: string, name: string, eq: string, _q: string, value: string) =>
+      isSecretName(name) && isSecretValue(value, true) ? `${lead}${name}${eq}[REDACTED:ENV_SECRET]` : match,
+  },
+  // JSON / YAML forms: "api_key": "...", apiKey: ...
+  {
+    name: 'kv-secret',
+    regex: /(["']?)\b([A-Za-z_][A-Za-z0-9_.-]{0,127})\1([ \t]*:[ \t]*)(?:(["'])([^"'\r\n]+)\4|([^\s"',}\]#]+))/g,
+    replacement: (
+      match: string,
+      q1: string,
+      name: string,
+      sep: string,
+      q2: string | undefined,
+      quoted: string | undefined,
+      bare: string | undefined
+    ) => {
+      if (!isSecretName(name)) return match;
+      const value = quoted ?? bare ?? '';
+      if (!isSecretValue(value, quoted !== undefined)) return match;
+      const q = q2 ?? '';
+      return `${q1}${name}${q1}${sep}${q}[REDACTED:SECRET]${q}`;
+    },
   },
 ];
+
+const SECRET_NAME_WORDS = new Set([
+  'key',
+  'token',
+  'secret',
+  'password',
+  'passwd',
+  'pwd',
+  'credential',
+  'credentials',
+  'apikey',
+  'accesskey',
+  'secretkey',
+  'privatekey',
+  'authkey',
+  'masterkey',
+  'authtoken',
+  'accesstoken',
+  'refreshtoken',
+  'idtoken',
+  'clientsecret',
+]);
+const NON_SECRET_KEY_PREFIXES = new Set([
+  'sort',
+  'primary',
+  'foreign',
+  'cache',
+  'partition',
+  'group',
+  'lookup',
+  'idempotency',
+  'map',
+  'hash',
+  'row',
+  'unique',
+  'composite',
+  'public',
+  'pub',
+  'react',
+  'item',
+  'list',
+]);
+const SECRET_FULL_NAMES = new Set(['database_url', 'postgres_url', 'mongodb_uri']);
+
+/** True when an identifier (env var, JSON/YAML key, header) names a credential. */
+function isSecretName(name: string): boolean {
+  if (SECRET_FULL_NAMES.has(name.toLowerCase())) return true;
+  const segments = name
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .split(/[_.\-]+/)
+    .filter(Boolean);
+  if (segments.length === 1 && segments[0] === 'key') return false; // bare "key" (UI keys, sort keys, ...)
+  return segments.some((seg, i) => {
+    if (!SECRET_NAME_WORDS.has(seg)) return false;
+    if (seg === 'key' && i > 0 && NON_SECRET_KEY_PREFIXES.has(segments[i - 1])) return false;
+    return true;
+  });
+}
+
+/** True when a value looks like a real credential rather than a number, flag, placeholder or plain word. */
+function isSecretValue(value: string, strongContext: boolean): boolean {
+  const v = value.trim();
+  if (v.length < 4) return false;
+  if (v.startsWith('[REDACTED')) return false;
+  if (/^[0-9.]+$/.test(v)) return false;
+  if (/^(?:true|false|null|none|undefined|yes|no)$/i.test(v)) return false;
+  if (/^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/.test(v)) return false; // reference to another variable
+  if (strongContext) return true;
+  // Unquoted YAML-style values: require something credential-like (digits/symbols) or real length.
+  return v.length >= 6 && (/[0-9_\-+/=.]/.test(v) || v.length >= 20);
+}
 
 export function redactSecrets(input: string): string {
   if (!input) return input;
   let result = input;
   for (const rule of SECRET_PATTERNS) {
-    result = result.replace(rule.regex, rule.replacement);
+    result = result.replace(rule.regex, rule.replacement as (substring: string, ...args: string[]) => string);
   }
   return result;
+}
+
+/** Deep-redact every string inside a JSON-like value (objects and arrays are copied, not mutated). */
+export function redactDeep<T>(value: T): T {
+  if (typeof value === 'string') return redactSecrets(value) as unknown as T;
+  if (Array.isArray(value)) return value.map((v) => redactDeep(v)) as unknown as T;
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = redactDeep(v);
+    }
+    return out as T;
+  }
+  return value;
 }
 
 export function truncateOutput(input: string, maxBytes = 65_536): string {

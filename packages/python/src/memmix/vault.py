@@ -16,6 +16,19 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+_LEDGER_FIELDS = (
+    "seq",
+    "timestamp",
+    "sessionId",
+    "provider",
+    "contentHash",
+    "blobHash",
+    "messageCount",
+    "prevChainHash",
+    "chainHash",
+)
+
+
 def _compute_chain_hash(entry: dict[str, Any]) -> str:
     payload = json.dumps(
         {
@@ -152,6 +165,14 @@ def verify_vault_integrity() -> dict[str, Any]:
                 entry = json.loads(line)
             except json.JSONDecodeError:
                 errors.append(f"Corrupted JSON at ledger line {idx}")
+                continue
+            if not isinstance(entry, dict):
+                errors.append(f"Ledger line {idx} is not a JSON object")
+                continue
+            missing = [k for k in _LEDGER_FIELDS if k not in entry]
+            if missing:
+                errors.append(f"Ledger line {idx} is missing field(s): {', '.join(missing)}")
+                expected_prev = str(entry.get("chainHash") or "")
                 continue
             if entry.get("prevChainHash") != expected_prev:
                 errors.append(f"Chain break at ledger seq {entry.get('seq')} (line {idx})")

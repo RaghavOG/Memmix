@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import unquote
 
 from ..config import get_imports_dir
-from ..redact import sanitize_text
+from ..redact import sanitize_text, sanitize_value
 from ..types import (
     DiscoveredSessionFile,
     NormalizedMessage,
@@ -20,7 +20,7 @@ from ..types import (
     ProviderId,
     SessionBundle,
 )
-from .utils import derive_title, iso_from_mtime, read_jsonl_lines, sha256
+from .utils import compute_content_hash, derive_title, iso_from_mtime, read_jsonl_lines
 
 
 def _to_iso(ts: Any, fallback: str) -> str:
@@ -214,7 +214,7 @@ class CursorProvider:
                         NormalizedToolCall(
                             name=str(tfd["name"]),
                             status=tfd.get("status"),
-                            input=tfd.get("rawArgs"),
+                            input=sanitize_value(tfd.get("rawArgs"), redact),
                             output=sanitize_text(str(tfd["result"]), redact=redact) if tfd.get("result") else None,
                         )
                     )
@@ -244,8 +244,8 @@ class CursorProvider:
 
         if not messages:
             return None
-        title = sanitize_text(custom_title, redact=redact) if custom_title else derive_title(first_user, f"Cursor {file.external_id[:12]}")
-        chash = sha256("|".join(f"{m.role}:{m.content}:{m.created_at}" for m in messages))
+        title = sanitize_text(custom_title or derive_title(first_user, f"Cursor {file.external_id[:12]}"), redact=redact)
+        chash = compute_content_hash(messages, redact, {"title": title})
         return SessionBundle(
             session=NormalizedSession(
                 id=sid,
@@ -363,7 +363,7 @@ class GeminiCliProvider:
                         id=tc.get("id"),
                         name=str(tc.get("name") or "tool"),
                         status=tc.get("status"),
-                        input=tc.get("args"),
+                        input=sanitize_value(tc.get("args"), redact),
                         output=out_str,
                     )
                 )
@@ -402,8 +402,8 @@ class GeminiCliProvider:
 
         if not messages:
             return None
-        title = derive_title(first_user, f"Gemini CLI {file.external_id}")
-        chash = sha256("|".join(f"{m.role}:{m.content}:{m.created_at}" for m in messages))
+        title = sanitize_text(derive_title(first_user, f"Gemini CLI {file.external_id}"), redact=redact)
+        chash = compute_content_hash(messages, redact, {"title": title})
         proj = parsed.get("cwd") or (f"gemini:{str(parsed['projectHash'])[:10]}" if parsed.get("projectHash") else None)
         return SessionBundle(
             session=NormalizedSession(
@@ -532,7 +532,7 @@ class CopilotCliProvider:
                 tc = NormalizedToolCall(
                     name=str(data.get("toolName") or "tool"),
                     status="error" if err else "ok",
-                    input=data.get("arguments"),
+                    input=sanitize_value(data.get("arguments"), redact),
                     output=out_str,
                 )
                 messages.append(
@@ -569,8 +569,8 @@ class CopilotCliProvider:
 
         if not messages:
             return None
-        title = derive_title(first_user, f"Copilot CLI {file.external_id[:12]}")
-        chash = sha256("|".join(f"{m.role}:{m.content}:{m.created_at}" for m in messages))
+        title = sanitize_text(derive_title(first_user, f"Copilot CLI {file.external_id[:12]}"), redact=redact)
+        chash = compute_content_hash(messages, redact, {"title": title})
         return SessionBundle(
             session=NormalizedSession(
                 id=sid,
@@ -661,7 +661,8 @@ class ImportedHistoryProvider:
                     created_at=str(m.get("createdAt") or iso_from_mtime(file.mtime_ms)),
                 )
             )
-        chash = sha256("|".join(f"{m.role}:{m.content}:{m.created_at}" for m in messages))
+        title = sanitize_text(str(sess_raw.get("title") or file.external_id), redact=redact)
+        chash = compute_content_hash(messages, redact, {"title": title})
         return SessionBundle(
             session=NormalizedSession(
                 id=sid,
@@ -669,7 +670,7 @@ class ImportedHistoryProvider:
                 provider=self.id,
                 device_id=device_id,
                 account_label=account_label,
-                title=sanitize_text(str(sess_raw.get("title") or file.external_id), redact=redact),
+                title=title,
                 project_path=sess_raw.get("projectPath") or f"import:{self.id}",
                 model_primary=sess_raw.get("modelPrimary"),
                 message_count=len(messages),

@@ -259,6 +259,14 @@ def test_real_provider_schemas_all_three(monkeypatch):
         assert "Hidden dev instructions" not in cx_md and "[external_agent_tool_call: Bash]" not in cx_md
 
 
+def _extract_token(html: str) -> str:
+    import re as _re
+
+    m = _re.search(r'<meta name="memmix-token" content="([0-9a-f]{64})">', html)
+    assert m, "token meta tag missing"
+    return m.group(1)
+
+
 def test_local_serve_http_server(monkeypatch) -> None:
     import json
     import threading
@@ -325,37 +333,44 @@ def test_local_serve_http_server(monkeypatch) -> None:
                 html = r.read().decode("utf-8")
                 assert "Memmix Local Command Center" in html
                 assert "127.0.0.1 Command Center" in html
+            token = _extract_token(html)
 
-            with urllib.request.urlopen(f"{base}/api/health") as r:
+            def authed(url, data=None, method=None):
+                headers = {"X-Memmix-Token": token}
+                if data is not None:
+                    headers["Content-Type"] = "application/json"
+                return urllib.request.Request(url, data=data, headers=headers, method=method)
+
+            with urllib.request.urlopen(authed(f"{base}/api/health")) as r:
                 assert json.loads(r.read())["ok"] is True
 
-            with urllib.request.urlopen(f"{base}/api/overview?range=all") as r:
+            with urllib.request.urlopen(authed(f"{base}/api/overview?range=all")) as r:
                 ov = json.loads(r.read())
                 assert ov["stats"]["sessions"] == 3
                 assert ov["stats"]["compactions"] == 1
 
-            with urllib.request.urlopen(f"{base}/api/sessions") as r:
+            with urllib.request.urlopen(authed(f"{base}/api/sessions")) as r:
                 sessions = json.loads(r.read())["sessions"]
                 assert len(sessions) == 3
                 sid = sessions[0]["id"]
 
-            with urllib.request.urlopen(f"{base}/api/sessions/{sid}") as r:
+            with urllib.request.urlopen(authed(f"{base}/api/sessions/{sid}")) as r:
                 detail = json.loads(r.read())
                 assert detail["session"]["id"] == sid
                 assert "handoffMarkdown" in detail
 
-            with urllib.request.urlopen(f"{base}/api/search?q=5ms") as r:
+            with urllib.request.urlopen(authed(f"{base}/api/search?q=5ms")) as r:
                 sr = json.loads(r.read())
                 assert len(sr["matches"]) == 1
 
-            with urllib.request.urlopen(f"{base}/api/projects") as r:
+            with urllib.request.urlopen(authed(f"{base}/api/projects")) as r:
                 projs = json.loads(r.read())["projects"]
                 assert any(p["name"] == "demo-proj" for p in projs)
 
             req = urllib.request.Request(
                 f"{base}/api/handoff",
                 data=json.dumps({"sessionId": sid, "toProvider": "claude-code", "cwd": str(root)}).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
+                headers={"Content-Type": "application/json", "X-Memmix-Token": token},
                 method="POST",
             )
             with urllib.request.urlopen(req) as r:
@@ -363,19 +378,19 @@ def test_local_serve_http_server(monkeypatch) -> None:
                 assert ho["targetProvider"] == "claude-code"
                 assert Path(ho["handoffMarkdownPath"]).exists()
 
-            sync_req = urllib.request.Request(f"{base}/api/sync", data=b"{}", method="POST")
+            sync_req = authed(f"{base}/api/sync", data=b"{}", method="POST")
             with urllib.request.urlopen(sync_req) as r:
                 sr_sync = json.loads(r.read())
                 assert sr_sync["ok"] is True
                 assert sync_called["count"] == 1
 
-            with urllib.request.urlopen(f"{base}/api/facts") as r:
+            with urllib.request.urlopen(authed(f"{base}/api/facts")) as r:
                 assert isinstance(json.loads(r.read())["facts"], list)
 
-            with urllib.request.urlopen(f"{base}/api/gallery") as r:
+            with urllib.request.urlopen(authed(f"{base}/api/gallery")) as r:
                 assert isinstance(json.loads(r.read())["items"], list)
 
-            ver_req = urllib.request.Request(f"{base}/api/vault/verify", data=b"{}", method="POST")
+            ver_req = authed(f"{base}/api/vault/verify", data=b"{}", method="POST")
             with urllib.request.urlopen(ver_req) as r:
                 v_res = json.loads(r.read())
                 assert v_res["ok"] is True
@@ -396,7 +411,7 @@ def test_local_serve_http_server(monkeypatch) -> None:
                         }
                     ]),
                 }).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
+                headers={"Content-Type": "application/json", "X-Memmix-Token": token},
                 method="POST",
             )
             with urllib.request.urlopen(imp_req) as r:

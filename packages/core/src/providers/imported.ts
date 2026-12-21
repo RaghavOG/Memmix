@@ -8,7 +8,7 @@ import type {
   ProviderDetectionResult,
   SessionBundle,
 } from '../types.js';
-import { fileExists, sha256 } from './utils.js';
+import { computeContentHash, fileExists, sanitizeToolCalls } from './utils.js';
 
 export class ImportedHistoryProvider implements ProviderAdapter {
   readonly id: 'chatgpt' | 'claude-web';
@@ -88,8 +88,10 @@ export class ImportedHistoryProvider implements ProviderAdapter {
         sequenceIndex: i,
         content: scrub(m.content || ''),
         thinking: m.thinking ? scrub(m.thinking) : undefined,
+        toolCalls: sanitizeToolCalls(m.toolCalls, options.redact),
       }));
-      const contentHash = sha256(messages.map((m) => `${m.role}:${m.content}:${m.createdAt}`).join('|'));
+      const title = scrub(bundle.session.title || '');
+      const contentHash = computeContentHash(messages, options.redact, { title });
       return {
         session: {
           ...bundle.session,
@@ -98,7 +100,7 @@ export class ImportedHistoryProvider implements ProviderAdapter {
           provider: this.id,
           deviceId: options.deviceId,
           accountLabel: options.accountLabel,
-          title: scrub(bundle.session.title),
+          title,
           messageCount: messages.length,
           sourceFile: file.filePath,
           contentHash,

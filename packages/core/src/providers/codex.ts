@@ -11,7 +11,7 @@ import type {
   ProviderDetectionResult,
   SessionBundle,
 } from '../types.js';
-import { deriveTitle, fileExists, readJsonlLines, sha256 } from './utils.js';
+import { computeContentHash, deriveTitle, fileExists, readJsonlLines, sanitizeTitle, sanitizeToolCalls } from './utils.js';
 
 interface CodexLine {
   timestamp?: string;
@@ -263,8 +263,9 @@ export class CodexProvider implements ProviderAdapter {
 
     const startedAt = messages[0].createdAt;
     const lastMessageAt = messages[messages.length - 1].createdAt;
-    const title = deriveTitle(firstUserPrompt, `Codex ${file.externalId.slice(0, 12)}`);
-    const contentHash = sha256(JSON.stringify({ messagesCount: messages.length, lastMessageAt }));
+    for (const m of messages) m.toolCalls = sanitizeToolCalls(m.toolCalls, options.redact);
+    const title = sanitizeTitle(deriveTitle(firstUserPrompt, `Codex ${file.externalId.slice(0, 12)}`), options.redact);
+    const contentHash = computeContentHash(messages, options.redact, { title });
 
     const session: NormalizedSession = {
       id: sessionId,

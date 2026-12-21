@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 import base64
+import functools
+import hmac
 import json
 import os
 import re
+import secrets
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
-import webbrowser
 from dataclasses import asdict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -32,7 +35,13 @@ from .handoff import build_handoff_markdown, perform_handoff
 from .importers import import_web_history
 from .providers import ALL_PROVIDER_IDS, detect_all_providers, get_provider_adapter
 from .types import DiscoveredSessionFile, NormalizedMessage, ProviderId, SessionBundle
+from .opener import open_http_url
 from .vault import FtsSearchEngine, archive_bundles_to_vault, load_vault_manifest, verify_vault_integrity
+
+JSON_BODY_LIMIT = 1 * 1024 * 1024
+IMPORT_BODY_LIMIT = 50 * 1024 * 1024
+TOKEN_HEADER = "X-Memmix-Token"
+_DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 _MODEL_RATES = [
     (re.compile(r"opus", re.I), (15.0, 75.0, 1.5)),
@@ -53,15 +62,14 @@ _FIX_RE = re.compile(
     r"\b(fixed|resolved|root cause|switched to|migrated|upgraded|workaround|solution|because|fixed by|note:|important:)\b",
     re.I,
 )
-_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"}
+# Only raster images are served by /api/artifact (no SVG: it can carry script).
+_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 _MIME_BY_EXT = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
     ".webp": "image/webp",
     ".gif": "image/gif",
-    ".svg": "image/svg+xml",
-    ".md": "text/markdown; charset=utf-8",
 }
 
 
@@ -103,12 +111,151 @@ def _is_tool_failure(text: str | None, status: str | None) -> bool:
     return bool(_TOOL_ERR_RE.search(text[:600]))
 
 
-def _parse_iso_ts(iso_str: str) -> float:
+_ISO_RE = re.compile(
+    r"^(\d{4}-\d{2}-\d{2})[Tt ](\d{2}:\d{2}(?::\d{2})?)(?:[.,](\d+))?\s*(Z|z|[+-]\d{2}(?::?\d{2})?)?$"
+)
+
+
+def _normalize_iso(iso_str: str) -> str:
+    """Normalize an ISO-8601 timestamp so ``datetime.fromisoformat`` accepts it on Python 3.10.
+
+    3.10 only takes 3 or 6 fractional digits and no trailing ``Z``; pad/truncate the fraction to
+    6 digits and turn ``Z`` / ``+0000`` / ``+00`` into ``+00:00``.
+    """
+    s = iso_str.strip()
+    m = _ISO_RE.match(s)
+    if not m:
+        return s
+    date, clock, frac, tz = m.groups()
+    if len(clock) == 5:
+        clock += ":00"
+    out = f"{date}T{clock}"
+    if frac:
+        out += "." + (frac + "000000")[:6]
+    if tz:
+        if tz in ("Z", "z"):
+            out += "+00:00"
+        else:
+            digits = tz[1:].replace(":", "").ljust(4, "0")
+            out += f"{tz[0]}{digits[:2]}:{digits[2:4]}"
+    return out
+
+
+def _parse_iso_ts(iso_str: str | None) -> float:
+    if not iso_str or not isinstance(iso_str, str):
+        return 0.0
     try:
-        s = iso_str[:-1] + "+00:00" if iso_str.endswith("Z") else iso_str
-        return datetime.fromisoformat(s).timestamp() * 1000.0
+        return datetime.fromisoformat(_normalize_iso(iso_str)).timestamp() * 1000.0
     except Exception:
         return 0.0
+
+
+
+def _parse_claude_json_output(stdout: str) -> dict[str, Any]:
+    """Parse `claude -p --output-format json` output.
+
+    Its ``session_id`` names the transcript that actually received the turn, which can differ from
+    the one we resumed (a fork, or a transcript written under another project folder).
+    """
+    trimmed = (stdout or "").strip()
+    lines = [ln for ln in trimmed.splitlines() if ln.strip()]
+    for candidate in (trimmed, lines[-1] if lines else ""):
+        try:
+            parsed = json.loads(candidate)
+        except (ValueError, TypeError):
+            continue
+        if isinstance(parsed, dict):
+            return {
+                "text": parsed["result"] if isinstance(parsed.get("result"), str) else trimmed,
+                "sessionId": parsed.get("session_id") if isinstance(parsed.get("session_id"), str) else None,
+                "isError": parsed.get("is_error") is True,
+            }
+    return {"text": trimmed, "sessionId": None, "isError": False}
+
+
+def _agent_cwd(raw_cwd: Any) -> str:
+    # Keep the path as recorded (no symlink resolution): Claude Code files transcripts under a
+    # folder named after the exact cwd, so resolving symlinks would point it at another folder.
+    if raw_cwd and Path(str(raw_cwd)).is_dir():
+        return os.path.abspath(str(raw_cwd))
+    return os.getcwd()
+
+class HttpError(Exception):
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+class ConfigValidationError(ValueError):
+    pass
+
+
+def _strict_unquote(raw: str) -> str:
+    if re.search(r"%(?![0-9A-Fa-f]{2})", raw):
+        raise HttpError(400, "Bad percent-encoding in request path")
+    try:
+        return unquote(raw, encoding="utf-8", errors="strict")
+    except UnicodeDecodeError:
+        raise HttpError(400, "Bad percent-encoding in request path") from None
+
+
+def _case_fold_paths() -> bool:
+    return sys.platform in ("win32", "darwin")
+
+
+def _path_within(child: str, root: str) -> bool:
+    if _case_fold_paths():
+        child, root = child.lower(), root.lower()
+    if child == root:
+        return True
+    prefix = root if root.endswith(os.sep) else root + os.sep
+    return child.startswith(prefix)
+
+
+def _is_fs_root(p: str) -> bool:
+    return os.path.dirname(p) == p
+
+
+def _same_path(a: str, b: str) -> bool:
+    if _case_fold_paths():
+        return a.lower() == b.lower()
+    return a == b
+
+
+def validate_custom_path(value: Any) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigValidationError("customPath must be a non-empty string")
+    raw = value.strip()
+    if "\x00" in raw or not os.path.isabs(raw):
+        raise ConfigValidationError(f"customPath must be an absolute path: {raw}")
+    real = os.path.realpath(raw)
+    if not os.path.isdir(real):
+        raise ConfigValidationError(f"customPath must be an existing directory: {raw}")
+    if _is_fs_root(real):
+        raise ConfigValidationError("customPath cannot be a filesystem root")
+    home = os.path.realpath(str(Path.home()))
+    if _same_path(real, home):
+        raise ConfigValidationError("customPath cannot be your home directory")
+    return raw
+
+
+def validate_device_id(value: Any) -> str:
+    if not isinstance(value, str):
+        raise ConfigValidationError("deviceId must be a string")
+    dev = value.strip()
+    if not _DEVICE_ID_RE.match(dev) or dev in (".", ".."):
+        raise ConfigValidationError("deviceId must match ^[A-Za-z0-9._-]{1,64}$ and not be . or ..")
+    return dev
+
+
+def _locked(fn):
+    @functools.wraps(fn)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return fn(self, *args, **kwargs)
+
+    return wrapper
 
 
 def _pct_delta(cur: float, prev: float) -> int | None:
@@ -221,14 +368,18 @@ def _build_search_blob(summary: dict[str, Any], messages: list[NormalizedMessage
 
 class LocalSessionIndex:
     def __init__(self) -> None:
+        # One re-entrant lock guards the session cache and the shared sqlite (FTS) connection.
+        self._lock = threading.RLock()
         self._cache: dict[str, dict[str, Any]] = {}
         self._fts = FtsSearchEngine()
         self._last_refresh_s = 0.0
         self._fts_engine = "sqlite-fts5"
 
+    @_locked
     def close(self) -> None:
         self._fts.close()
 
+    @_locked
     def refresh(self, force: bool = False) -> None:
         now = time.time()
         if not force and (now - self._last_refresh_s) < 2.5 and self._cache:
@@ -299,20 +450,35 @@ class LocalSessionIndex:
         config = load_config()
         return [get_provider_adapter(pid, config).get_base_dir() for pid in ALL_PROVIDER_IDS]
 
-    def is_allowed_artifact_path(self, target_path: str) -> bool:
+    def resolve_artifact_path(self, target_path: str) -> str | None:
+        """Return the realpath of an allowed raster artifact, or None if it may not be served."""
+        if not target_path or "\x00" in target_path:
+            return None
         try:
-            resolved = Path(target_path).resolve()
+            real = os.path.realpath(target_path)
         except Exception:
-            return False
-        roots = [get_memmix_home().resolve()] + [Path(r).resolve() for r in self.get_watch_roots()]
-        for root in roots:
-            try:
-                resolved.relative_to(root)
-                return True
-            except ValueError:
+            return None
+        if os.path.splitext(real)[1].lower() not in _IMAGE_EXTS:
+            return None
+        home = os.path.realpath(str(get_memmix_home()))
+        if _path_within(real, os.path.join(home, "secrets")):
+            return None
+        user_home = os.path.realpath(str(Path.home()))
+        roots = [home]
+        for r in self.get_watch_roots():
+            rr = os.path.realpath(str(r))
+            # Never treat a filesystem root or the whole home directory as an artifact root.
+            if _is_fs_root(rr) or _same_path(rr, user_home):
                 continue
-        return False
+            roots.append(rr)
+        if not any(_path_within(real, root) for root in roots):
+            return None
+        return real
 
+    def is_allowed_artifact_path(self, target_path: str) -> bool:
+        return self.resolve_artifact_path(target_path) is not None
+
+    @_locked
     def list_sessions(
         self, provider: str | None = None, project: str | None = None, q: str | None = None
     ) -> list[dict[str, Any]]:
@@ -330,6 +496,7 @@ class LocalSessionIndex:
             out.append(s)
         return out
 
+    @_locked
     def get_session_detail(self, sid: str) -> dict[str, Any] | None:
         self.refresh()
         for e in self._sorted_entries():
@@ -364,6 +531,7 @@ class LocalSessionIndex:
                 }
         return None
 
+    @_locked
     def search_messages(self, query: str, limit: int = 60) -> dict[str, Any]:
         self.refresh()
         entries = self._sorted_entries()
@@ -428,6 +596,7 @@ class LocalSessionIndex:
             "matches": matches,
         }
 
+    @_locked
     def get_projects(self) -> list[dict[str, Any]]:
         self.refresh()
         projs: dict[str, dict[str, Any]] = {}
@@ -458,6 +627,7 @@ class LocalSessionIndex:
                     cur["providers"].append(s["provider"])
         return list(projs.values())
 
+    @_locked
     def get_facts(self, limit: int = 120) -> list[dict[str, Any]]:
         self.refresh()
         facts: list[dict[str, Any]] = []
@@ -537,6 +707,7 @@ class LocalSessionIndex:
                 break
         return facts
 
+    @_locked
     def get_gallery(self, limit: int = 80) -> list[dict[str, Any]]:
         self.refresh()
         items: list[dict[str, Any]] = []
@@ -575,6 +746,7 @@ class LocalSessionIndex:
                 break
         return items[:limit]
 
+    @_locked
     def get_overview(self, range_str: str = "7") -> dict[str, Any]:
         self.refresh()
         config = load_config()
@@ -819,16 +991,38 @@ class LocalSessionIndex:
     def get_editable_config(self) -> dict[str, Any]:
         return load_config() or create_default_config()
 
+    @_locked
     def save_editable_config(self, patch: dict[str, Any]) -> dict[str, Any]:
-        base = load_config() or create_default_config()
+        if not isinstance(patch, dict):
+            raise ConfigValidationError("config patch must be a JSON object")
+        new_device: str | None = None
         if isinstance(patch.get("deviceId"), str) and patch["deviceId"].strip():
-            base["deviceId"] = patch["deviceId"].strip()
+            new_device = validate_device_id(patch["deviceId"])
+        elif patch.get("deviceId") not in (None, ""):
+            raise ConfigValidationError("deviceId must be a string")
+        providers_patch = patch.get("providers")
+        if providers_patch is not None:
+            if not isinstance(providers_patch, dict):
+                raise ConfigValidationError("providers must be an object")
+            for pid, pcfg in providers_patch.items():
+                if pid not in ALL_PROVIDER_IDS:
+                    raise ConfigValidationError(f"Unknown provider: {pid}")
+                if not isinstance(pcfg, dict):
+                    raise ConfigValidationError(f"providers.{pid} must be an object")
+                if pcfg.get("customPath") not in (None, ""):
+                    pcfg["customPath"] = validate_custom_path(pcfg["customPath"])
+                elif "customPath" in pcfg:
+                    pcfg.pop("customPath")
+
+        base = load_config() or create_default_config()
+        if new_device:
+            base["deviceId"] = new_device
         if isinstance(patch.get("redactSecrets"), bool):
             base["redactSecrets"] = patch["redactSecrets"]
         if patch.get("theme") in ("dark", "light"):
             base["theme"] = patch["theme"]
-        if isinstance(patch.get("providers"), dict):
-            base.setdefault("providers", {}).update(patch["providers"])
+        if isinstance(providers_patch, dict):
+            base.setdefault("providers", {}).update(providers_patch)
         save_config(base)
         self.refresh(force=True)
         return base
@@ -838,7 +1032,15 @@ def load_local_ui_html() -> str:
     asset = Path(__file__).parent / "assets" / "local_ui.html"
     if asset.exists():
         return asset.read_text(encoding="utf-8")
-    return "<html><body><h1>Memmix Local UI asset missing</h1></body></html>"
+    return "<html><head></head><body><h1>Memmix Local UI asset missing</h1></body></html>"
+
+
+def inject_token_meta(html: str, token: str) -> str:
+    meta = f'<meta name="memmix-token" content="{token}">'
+    m = re.search(r"<head(\s[^>]*)?>", html, flags=re.IGNORECASE)
+    if m:
+        return html[: m.end()] + "\n  " + meta + html[m.end():]
+    return meta + html
 
 
 def start_local_server(
@@ -848,7 +1050,10 @@ def start_local_server(
 ) -> tuple[ThreadingHTTPServer, int, LocalSessionIndex]:
     index = LocalSessionIndex()
     index.refresh(force=True)
-    ui_html = load_local_ui_html().encode("utf-8")
+    # Random per-launch token: required on every /api/* request (header X-Memmix-Token).
+    token = secrets.token_hex(32)
+    ui_html = inject_token_meta(load_local_ui_html(), token).encode("utf-8")
+    bound: dict[str, int] = {"port": port}
     sse_queues: list[threading.Event] = []
     sse_lock = threading.Lock()
 
@@ -866,24 +1071,96 @@ def start_local_server(
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Length", str(len(body)))
+            if status >= 400:
+                self.close_connection = True
+                self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
 
-        def _read_json(self) -> dict[str, Any]:
-            length = int(self.headers.get("Content-Length") or "0")
-            raw = self.rfile.read(length).decode("utf-8") if length > 0 else ""
-            return json.loads(raw) if raw.strip() else {}
+        def _allowed_hosts(self) -> set[str]:
+            p = bound["port"]
+            return {f"127.0.0.1:{p}", f"localhost:{p}", f"[::1]:{p}"}
+
+        def _guard(self, method: str) -> tuple[str, dict[str, list[str]]]:
+            """Host / token / Origin / Content-Type checks shared by every request."""
+            host = self.headers.get("Host") or ""
+            if host not in self._allowed_hosts():
+                raise HttpError(403, "Forbidden: unexpected Host header")
+            parsed = urlparse(self.path)
+            path = _strict_unquote(parsed.path)
+            qs = parse_qs(parsed.query)
+            if path == "/api" or path.startswith("/api/"):
+                supplied = self.headers.get(TOKEN_HEADER) or ""
+                if not supplied and path == "/api/artifact" and method == "GET":
+                    supplied = (qs.get("token") or [""])[0]
+                if not hmac.compare_digest(supplied.encode("utf-8"), token.encode("utf-8")):
+                    raise HttpError(403, "Forbidden: missing or invalid Memmix token")
+            if method not in ("GET", "HEAD"):
+                origin = self.headers.get("Origin")
+                if origin is not None and origin != f"http://{host}":
+                    raise HttpError(403, "Forbidden: cross-origin request")
+                ctype = (self.headers.get("Content-Type") or "").strip().lower()
+                if not ctype.startswith("application/json"):
+                    raise HttpError(415, "Content-Type must be application/json")
+            return path, qs
+
+        def _read_body(self, limit: int) -> bytes:
+            if self.headers.get("Transfer-Encoding"):
+                raise HttpError(411, "Chunked request bodies are not supported; send Content-Length")
+            raw_len = self.headers.get("Content-Length") or "0"
+            try:
+                length = int(raw_len)
+            except ValueError:
+                raise HttpError(400, "Invalid Content-Length") from None
+            if length < 0:
+                raise HttpError(400, "Invalid Content-Length")
+            if length > limit:
+                raise HttpError(413, f"Request body too large (limit {limit} bytes)")
+            return self.rfile.read(length) if length > 0 else b""
+
+        def _read_json(self, limit: int = JSON_BODY_LIMIT) -> dict[str, Any]:
+            raw = self._read_body(limit)
+            if not raw.strip():
+                return {}
+            try:
+                data = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                raise HttpError(400, "Request body must be valid JSON") from None
+            if not isinstance(data, dict):
+                raise HttpError(400, "Request body must be a JSON object")
+            return data
+
+        def _reject_other(self, method: str) -> None:
+            try:
+                self._guard(method)
+                self._send_json(405, {"error": "Method not allowed"})
+            except HttpError as exc:
+                self._send_json(exc.status, {"error": exc.message})
+
+        def do_PUT(self) -> None:
+            self._reject_other("PUT")
+
+        def do_DELETE(self) -> None:
+            self._reject_other("DELETE")
+
+        def do_PATCH(self) -> None:
+            self._reject_other("PATCH")
 
         def do_GET(self) -> None:
-            parsed = urlparse(self.path)
-            path = parsed.path
-            qs = parse_qs(parsed.query)
+            try:
+                path, qs = self._guard("GET")
+            except HttpError as exc:
+                self._send_json(exc.status, {"error": exc.message})
+                return
             try:
                 if path in ("/", "/index.html"):
                     self.send_response(200)
                     self.send_header("Content-Type", "text/html; charset=utf-8")
                     self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Frame-Options", "DENY")
+                    self.send_header("Referrer-Policy", "no-referrer")
                     self.send_header("Content-Length", str(len(ui_html)))
                     self.end_headers()
                     self.wfile.write(ui_html)
@@ -924,7 +1201,7 @@ def start_local_server(
                     q = (qs.get("q") or [None])[0]
                     self._send_json(200, {"sessions": index.list_sessions(prov, proj, q)})
                 elif path.startswith("/api/sessions/"):
-                    sid = unquote(path[len("/api/sessions/"):])
+                    sid = path[len("/api/sessions/"):]
                     detail = index.get_session_detail(sid)
                     if not detail:
                         self._send_json(404, {"error": "Session not found"})
@@ -933,7 +1210,10 @@ def start_local_server(
                         self._send_json(200, detail_out)
                 elif path == "/api/search":
                     q = (qs.get("q") or [""])[0]
-                    lim = int((qs.get("limit") or ["60"])[0])
+                    try:
+                        lim = max(1, min(500, int((qs.get("limit") or ["60"])[0])))
+                    except ValueError:
+                        raise HttpError(400, "limit must be an integer") from None
                     self._send_json(200, index.search_messages(q, lim))
                 elif path == "/api/projects":
                     self._send_json(200, {"projects": index.get_projects()})
@@ -943,13 +1223,18 @@ def start_local_server(
                     self._send_json(200, {"items": index.get_gallery()})
                 elif path == "/api/artifact":
                     target = (qs.get("path") or [""])[0]
-                    if not target or not index.is_allowed_artifact_path(target):
+                    real = index.resolve_artifact_path(target)
+                    if real is None:
                         self._send_json(403, {"error": "Artifact path not allowed"})
                         return
-                    p = Path(target).resolve()
-                    data = p.read_bytes()
+                    if not os.path.isfile(real):
+                        self._send_json(404, {"error": "Artifact not found"})
+                        return
+                    data = Path(real).read_bytes()
                     self.send_response(200)
-                    self.send_header("Content-Type", _MIME_BY_EXT.get(p.suffix.lower(), "application/octet-stream"))
+                    self.send_header("Content-Type", _MIME_BY_EXT[os.path.splitext(real)[1].lower()])
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header("Content-Security-Policy", "default-src 'none'")
                     self.send_header("Content-Length", str(len(data)))
                     self.end_headers()
                     self.wfile.write(data)
@@ -957,15 +1242,21 @@ def start_local_server(
                     self._send_json(200, {"config": index.get_editable_config()})
                 else:
                     self._send_json(404, {"error": "Not found"})
+            except HttpError as exc:
+                self._send_json(exc.status, {"error": exc.message})
             except Exception as exc:
                 self._send_json(500, {"error": str(exc)})
 
         def do_POST(self) -> None:
-            parsed = urlparse(self.path)
-            path = parsed.path
+            try:
+                path, _qs = self._guard("POST")
+                # Every POST body is size-capped before any work happens.
+                body = self._read_json(IMPORT_BODY_LIMIT if path == "/api/import" else JSON_BODY_LIMIT)
+            except HttpError as exc:
+                self._send_json(exc.status, {"error": exc.message})
+                return
             try:
                 if path == "/api/config":
-                    body = self._read_json()
                     saved = index.save_editable_config(body)
                     _notify_sse()
                     self._send_json(200, {"ok": True, "config": saved})
@@ -974,7 +1265,6 @@ def start_local_server(
                     _notify_sse()
                     self._send_json(200, res)
                 elif path == "/api/import":
-                    body = self._read_json()
                     src = str(body.get("source") or "").lower()
                     if src not in ("chatgpt", "claude", "claude-web"):
                         self._send_json(400, {"error": "source must be chatgpt or claude-web"})
@@ -1009,7 +1299,6 @@ def start_local_server(
                     ov = index.get_overview("7")
                     self._send_json(200, {"ok": True, "message": "Incremental sync finished", "vault": ov["vault"]})
                 elif path == "/api/handoff":
-                    body = self._read_json()
                     sid = body.get("sessionId")
                     to_prov = body.get("toProvider")
                     if not sid or not to_prov:
@@ -1019,7 +1308,11 @@ def start_local_server(
                     if not detail:
                         self._send_json(404, {"error": "Session not found"})
                         return
-                    res = perform_handoff(detail["_bundle"], to_prov, cwd=body.get("cwd"))
+                    try:
+                        res = perform_handoff(detail["_bundle"], to_prov, cwd=body.get("cwd"))
+                    except ValueError as exc:
+                        self._send_json(400, {"error": str(exc)})
+                        return
                     index.refresh(force=True)
                     _notify_sse()
                     self._send_json(
@@ -1036,24 +1329,37 @@ def start_local_server(
                         },
                     )
                 elif path == "/api/sessions/new":
-                    body = self._read_json()
                     prompt_text = str(body.get("prompt") or "").strip()
                     if not prompt_text:
                         self._send_json(400, {"error": "prompt is required"})
                         return
-                    raw_cwd = body.get("cwd")
-                    cwd = str(Path(raw_cwd).resolve()) if raw_cwd and Path(raw_cwd).is_dir() else str(Path.cwd())
+                    cwd = _agent_cwd(body.get("cwd"))
                     prov = str(body.get("provider") or "claude-code").lower()
-                    cmd = ["codex", "exec", prompt_text] if prov == "codex" else ["claude", "-p", prompt_text]
+                    cmd = (
+                        ["codex", "exec", prompt_text]
+                        if prov == "codex"
+                        else ["claude", "-p", prompt_text, "--output-format", "json"]
+                    )
                     proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
                     if proc.returncode != 0:
                         self._send_json(500, {"error": proc.stderr.strip() or f"{cmd[0]} exited with code {proc.returncode}"})
                         return
+                    output = proc.stdout.strip() or proc.stderr.strip()
+                    new_sid = None
+                    if prov != "codex":
+                        parsed = _parse_claude_json_output(proc.stdout)
+                        if parsed["isError"]:
+                            self._send_json(502, {"error": parsed["text"] or "Claude Code reported an error"})
+                            return
+                        output, new_sid = parsed["text"], parsed["sessionId"]
                     index.refresh(force=True)
                     _notify_sse()
-                    self._send_json(200, {"ok": True, "output": proc.stdout.strip() or proc.stderr.strip()})
+                    created = index.get_session_detail(new_sid) if new_sid else None
+                    self._send_json(
+                        200,
+                        {"ok": True, "output": output, "sessionId": created["session"]["id"] if created else new_sid},
+                    )
                 elif path == "/api/prompt":
-                    body = self._read_json()
                     sid = body.get("sessionId")
                     prompt_text = str(body.get("prompt") or "").strip()
                     if not sid or not prompt_text:
@@ -1063,10 +1369,10 @@ def start_local_server(
                     if not detail or detail["session"]["provider"] != "claude-code":
                         self._send_json(400, {"error": "Interactive follow-up currently supports local Claude Code sessions."})
                         return
-                    raw_cwd = body.get("cwd") or detail["session"].get("projectPath")
-                    cwd = str(Path(raw_cwd).resolve()) if raw_cwd and Path(raw_cwd).is_dir() else str(Path.cwd())
+                    cwd = _agent_cwd(body.get("cwd") or detail["session"].get("projectPath"))
+                    ext_id = detail["session"]["externalId"]
                     proc = subprocess.run(
-                        ["claude", "--resume", detail["session"]["externalId"], "-p", prompt_text],
+                        ["claude", "--resume", ext_id, "-p", prompt_text, "--output-format", "json"],
                         cwd=cwd,
                         capture_output=True,
                         text=True,
@@ -1074,11 +1380,27 @@ def start_local_server(
                     if proc.returncode != 0:
                         self._send_json(500, {"error": proc.stderr.strip() or f"claude exited with code {proc.returncode}"})
                         return
+                    parsed = _parse_claude_json_output(proc.stdout)
+                    if parsed["isError"]:
+                        self._send_json(502, {"error": parsed["text"] or "Claude Code reported an error"})
+                        return
                     index.refresh(force=True)
                     _notify_sse()
-                    self._send_json(200, {"ok": True, "output": proc.stdout.strip() or proc.stderr.strip()})
+                    replied = index.get_session_detail(parsed["sessionId"] or ext_id)
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "output": parsed["text"],
+                            "sessionId": replied["session"]["id"] if replied else detail["session"]["id"],
+                        },
+                    )
                 else:
                     self._send_json(404, {"error": "Not found"})
+            except HttpError as exc:
+                self._send_json(exc.status, {"error": exc.message})
+            except ConfigValidationError as exc:
+                self._send_json(400, {"error": str(exc)})
             except Exception as exc:
                 self._send_json(500, {"error": str(exc)})
 
@@ -1088,6 +1410,7 @@ def start_local_server(
         try:
             server = ThreadingHTTPServer(("127.0.0.1", candidate), Handler)
             bound_port = server.server_port
+            bound["port"] = bound_port
             break
         except OSError:
             continue
@@ -1095,6 +1418,6 @@ def start_local_server(
         raise RuntimeError(f"Could not bind localhost port near {port}")
 
     if open_browser:
-        webbrowser.open(f"http://127.0.0.1:{bound_port}")
+        open_http_url(f"http://127.0.0.1:{bound_port}")
 
     return server, bound_port, index

@@ -1,9 +1,11 @@
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  ConfigValidationError,
   importWebHistory,
   LOCAL_UI_HTML,
   LocalSessionIndex,
@@ -14,17 +16,39 @@ import {
 } from '@memmix/core';
 import chokidar from 'chokidar';
 import pc from 'picocolors';
-import { runSync } from './sync.js';
+import { openUrlInBrowser } from './open.js';
+import { performSync } from './sync.js';
+
+const JSON_BODY_LIMIT = 1024 * 1024; // 1 MiB
+const IMPORT_BODY_LIMIT = 50 * 1024 * 1024; // 50 MiB
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string
+  ) {
+    super(message);
+  }
+}
 
 function openLocalBrowser(url: string): void {
-  const plat = os.platform();
-  if (plat === 'win32') {
-    execFile('cmd.exe', ['/c', 'start', '', url], () => undefined);
-  } else if (plat === 'darwin') {
-    execFile('open', [url], () => undefined);
-  } else {
-    execFile('xdg-open', [url], () => undefined);
+  try {
+    openUrlInBrowser(url);
+  } catch {
+    // ignore: URL is printed to the terminal
   }
+}
+
+/** Constant-time string comparison (hashing first so differing lengths don't short-circuit). */
+function safeEqual(a: string, b: string): boolean {
+  const ha = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const hb = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(ha, hb) && a.length === b.length;
+}
+
+/** Inject the per-launch API token into the served HTML's <head>. */
+export function injectTokenIntoHtml(html: string, token: string): string {
+  return html.replace(/<head>/i, `<head>\n  <meta name="memmix-token" content="${token}" />`);
 }
 
 function sendJson(res: ServerResponse, status: number, data: unknown): void {
@@ -35,13 +59,30 @@ function sendJson(res: ServerResponse, status: number, data: unknown): void {
   res.end(JSON.stringify(data));
 }
 
-async function readJsonBody<T>(req: IncomingMessage): Promise<T> {
+async function readJsonBody<T>(req: IncomingMessage, limit = JSON_BODY_LIMIT): Promise<T> {
+  const declared = Number(req.headers['content-length']);
+  if (Number.isFinite(declared) && declared > limit) {
+    req.resume();
+    throw new HttpError(413, `Request body too large (limit ${limit} bytes)`);
+  }
   const chunks: Buffer[] = [];
+  let total = 0;
   for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > limit) {
+      req.resume();
+      throw new HttpError(413, `Request body too large (limit ${limit} bytes)`);
+    }
+    chunks.push(buf);
   }
   const raw = Buffer.concat(chunks).toString('utf8').trim();
-  return (raw ? JSON.parse(raw) : {}) as T;
+  if (!raw) return {} as T;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    throw new HttpError(400, 'Request body is not valid JSON');
+  }
 }
 
 function resolveWorkingDir(rawCwd: string | undefined, fallback?: string): string {
@@ -65,19 +106,46 @@ function runAgentCommand(bin: string, args: string[], cwd: string): Promise<stri
   });
 }
 
+/**
+ * `claude -p --output-format json` prints one JSON result object. Its `session_id` names the
+ * transcript that actually received the turn, which can differ from the one we resumed
+ * (e.g. a fork, or a transcript written under another project folder), so the UI opens that one.
+ */
+export function parseClaudeJsonOutput(stdout: string): { text: string; sessionId?: string; isError?: boolean } {
+  const trimmed = stdout.trim();
+  const lastLine = trimmed.split(/\r?\n/).filter(Boolean).pop() || '';
+  for (const candidate of [trimmed, lastLine]) {
+    try {
+      const parsed = JSON.parse(candidate) as { result?: unknown; session_id?: unknown; is_error?: unknown };
+      if (parsed && typeof parsed === 'object') {
+        return {
+          text: typeof parsed.result === 'string' ? parsed.result : trimmed,
+          sessionId: typeof parsed.session_id === 'string' ? parsed.session_id : undefined,
+          isError: parsed.is_error === true,
+        };
+      }
+    } catch {
+      // not JSON: fall through
+    }
+  }
+  return { text: trimmed };
+}
+
 const MIME_BY_EXT: Record<string, string> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
   '.gif': 'image/gif',
-  '.svg': 'image/svg+xml',
-  '.md': 'text/markdown; charset=utf-8',
 };
 
-export async function createLocalDashboardServer() {
+export async function createLocalDashboardServer(opts: { token?: string } = {}) {
   const index = new LocalSessionIndex();
   await index.refresh(true);
+  // Random per-launch token: required on every /api/* request so other local pages/processes
+  // (or DNS-rebinding sites) can't drive the API.
+  const token = opts.token || crypto.randomBytes(32).toString('hex');
+  const html = injectTokenIntoHtml(LOCAL_UI_HTML, token);
 
   const sseClients = new Set<ServerResponse>();
   const broadcastUpdate = (reason: string) => {
@@ -109,16 +177,65 @@ export async function createLocalDashboardServer() {
   });
 
   const server = http.createServer(async (req, res) => {
-    const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
-    const pathname = reqUrl.pathname;
+    // 1) Host allow-list (blocks DNS rebinding): only loopback names on the bound port.
+    const addr = server.address();
+    const boundPort = typeof addr === 'object' && addr ? addr.port : 0;
+    const host = req.headers.host || '';
+    const allowedHosts = [`127.0.0.1:${boundPort}`, `localhost:${boundPort}`, `[::1]:${boundPort}`];
+    if (!allowedHosts.includes(host)) {
+      sendJson(res, 403, { error: 'Forbidden host' });
+      return;
+    }
+
+    let reqUrl: URL;
+    let pathname: string;
+    try {
+      reqUrl = new URL(req.url || '/', `http://${host}`);
+      pathname = reqUrl.pathname;
+      decodeURIComponent(pathname);
+    } catch {
+      sendJson(res, 400, { error: 'Malformed request path' });
+      return;
+    }
+
+    const method = req.method || 'GET';
+    const isRead = method === 'GET' || method === 'HEAD';
+
+    // 2) Per-launch token on every API call (artifact images may pass it as ?token=).
+    if (pathname.startsWith('/api/')) {
+      const headerToken = req.headers['x-memmix-token'];
+      let supplied = typeof headerToken === 'string' ? headerToken : '';
+      if (!supplied && pathname === '/api/artifact') supplied = reqUrl.searchParams.get('token') || '';
+      if (!supplied || !safeEqual(supplied, token)) {
+        sendJson(res, 403, { error: 'Missing or invalid API token' });
+        return;
+      }
+    }
+
+    // 3) State-changing requests: same-origin only and JSON bodies only (no simple CORS form posts).
+    if (!isRead) {
+      const origin = req.headers.origin;
+      if (origin !== undefined && origin !== `http://${host}`) {
+        sendJson(res, 403, { error: 'Cross-origin request rejected' });
+        return;
+      }
+      const ctype = String(req.headers['content-type'] || '').toLowerCase();
+      if (!ctype.startsWith('application/json')) {
+        sendJson(res, 415, { error: 'Content-Type must be application/json' });
+        return;
+      }
+    }
 
     try {
-      if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html')) {
+      if (method === 'GET' && (pathname === '/' || pathname === '/index.html')) {
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
           'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'X-Frame-Options': 'DENY',
+          'Referrer-Policy': 'no-referrer',
         });
-        res.end(LOCAL_UI_HTML);
+        res.end(html);
         return;
       }
 
@@ -166,7 +283,12 @@ export async function createLocalDashboardServer() {
       }
 
       if (req.method === 'GET' && pathname.startsWith('/api/sessions/')) {
-        const id = decodeURIComponent(pathname.slice('/api/sessions/'.length));
+        let id: string;
+        try {
+          id = decodeURIComponent(pathname.slice('/api/sessions/'.length));
+        } catch {
+          throw new HttpError(400, 'Malformed session id');
+        }
         const detail = await index.getSessionDetail(id);
         if (!detail) {
           sendJson(res, 404, { error: 'Session not found' });
@@ -200,14 +322,19 @@ export async function createLocalDashboardServer() {
 
       if (req.method === 'GET' && pathname === '/api/artifact') {
         const target = reqUrl.searchParams.get('path') || '';
-        if (!target || !(await index.isAllowedArtifactPath(target))) {
+        const realTarget = target ? await index.resolveAllowedArtifactPath(target) : null;
+        const mime = realTarget ? MIME_BY_EXT[path.extname(realTarget).toLowerCase()] : undefined;
+        if (!realTarget || !mime) {
           sendJson(res, 403, { error: 'Artifact path not allowed' });
           return;
         }
-        const ext = path.extname(target).toLowerCase();
-        const mime = MIME_BY_EXT[ext] || 'application/octet-stream';
-        const data = await fs.promises.readFile(path.resolve(target));
-        res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'private, max-age=60' });
+        const data = await fs.promises.readFile(realTarget);
+        res.writeHead(200, {
+          'Content-Type': mime,
+          'Cache-Control': 'private, max-age=60',
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'",
+        });
         res.end(data);
         return;
       }
@@ -219,7 +346,13 @@ export async function createLocalDashboardServer() {
 
       if (req.method === 'POST' && pathname === '/api/config') {
         const body = await readJsonBody<Partial<MemmixConfig>>(req);
-        const saved = await index.saveEditableConfig(body);
+        let saved: MemmixConfig;
+        try {
+          saved = await index.saveEditableConfig(body);
+        } catch (err) {
+          if (err instanceof ConfigValidationError) throw new HttpError(400, err.message);
+          throw err;
+        }
         broadcastUpdate('config-saved');
         sendJson(res, 200, { ok: true, config: saved });
         return;
@@ -237,7 +370,7 @@ export async function createLocalDashboardServer() {
           source?: string;
           rawJson?: string;
           base64Zip?: string;
-        }>(req);
+        }>(req, IMPORT_BODY_LIMIT);
         const src = (body.source || '').toLowerCase();
         if (src !== 'chatgpt' && src !== 'claude' && src !== 'claude-web') {
           sendJson(res, 400, { error: 'source must be chatgpt or claude-web' });
@@ -248,7 +381,7 @@ export async function createLocalDashboardServer() {
         try {
           let importOpts: { source: WebImportSource; rawJson?: string; filePath?: string };
           if (body.base64Zip) {
-            tmpZip = path.join(os.tmpdir(), `memmix-imp-${Date.now()}.zip`);
+            tmpZip = path.join(os.tmpdir(), `memmix-imp-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.zip`);
             await fs.promises.writeFile(tmpZip, Buffer.from(body.base64Zip, 'base64'));
             importOpts = { source: normalized, filePath: tmpZip };
           } else if (body.rawJson) {
@@ -268,11 +401,17 @@ export async function createLocalDashboardServer() {
       }
 
       if (req.method === 'POST' && pathname === '/api/sync') {
-        await runSync({});
+        const syncResult = await performSync({ setExitCode: false });
         await index.refresh(true);
         broadcastUpdate('sync');
         const overview = await index.getOverview('7');
-        sendJson(res, 200, { ok: true, message: 'Incremental sync finished', vault: overview.vault });
+        sendJson(res, syncResult.ok ? 200 : 502, {
+          ok: syncResult.ok,
+          message: syncResult.ok ? 'Incremental sync finished' : 'Sync finished with storage failures',
+          error: syncResult.ok ? undefined : syncResult.storageFailures.slice(0, 5).join('; '),
+          storageFailures: syncResult.storageFailures,
+          vault: overview.vault,
+        });
         return;
       }
 
@@ -308,14 +447,24 @@ export async function createLocalDashboardServer() {
         const cwd = resolveWorkingDir(body.cwd);
         const prov = (body.provider || 'claude-code').toLowerCase();
         let output = '';
+        let newSessionId: string | undefined;
         if (prov === 'codex') {
           output = await runAgentCommand('codex', ['exec', prompt], cwd);
         } else {
-          output = await runAgentCommand('claude', ['-p', prompt], cwd);
+          const parsed = parseClaudeJsonOutput(
+            await runAgentCommand('claude', ['-p', prompt, '--output-format', 'json'], cwd)
+          );
+          if (parsed.isError) {
+            sendJson(res, 502, { error: parsed.text || 'Claude Code reported an error' });
+            return;
+          }
+          output = parsed.text;
+          newSessionId = parsed.sessionId;
         }
         await index.refresh(true);
         broadcastUpdate('new-session');
-        sendJson(res, 200, { ok: true, output });
+        const created = newSessionId ? await index.getSessionDetail(newSessionId) : null;
+        sendJson(res, 200, { ok: true, output, sessionId: created?.session.id ?? newSessionId });
         return;
       }
 
@@ -331,19 +480,30 @@ export async function createLocalDashboardServer() {
           return;
         }
         const cwd = resolveWorkingDir(body.cwd, detail.session.projectPath);
-        const output = await runAgentCommand(
-          'claude',
-          ['--resume', detail.session.externalId, '-p', body.prompt.trim()],
-          cwd
+        const parsed = parseClaudeJsonOutput(
+          await runAgentCommand(
+            'claude',
+            ['--resume', detail.session.externalId, '-p', body.prompt.trim(), '--output-format', 'json'],
+            cwd
+          )
         );
+        if (parsed.isError) {
+          sendJson(res, 502, { error: parsed.text || 'Claude Code reported an error' });
+          return;
+        }
         await index.refresh(true);
         broadcastUpdate('prompt-reply');
-        sendJson(res, 200, { ok: true, output });
+        const replied = await index.getSessionDetail(parsed.sessionId || detail.session.externalId);
+        sendJson(res, 200, { ok: true, output: parsed.text, sessionId: replied?.session.id ?? detail.session.id });
         return;
       }
 
       sendJson(res, 404, { error: 'Not found' });
     } catch (err) {
+      if (err instanceof HttpError) {
+        sendJson(res, err.status, { error: err.message });
+        return;
+      }
       sendJson(res, 500, { error: err instanceof Error ? err.message : 'Internal server error' });
     }
   });
@@ -354,7 +514,7 @@ export async function createLocalDashboardServer() {
     index.close();
   });
 
-  return { server, index };
+  return { server, index, token };
 }
 
 export async function runServe(opts: { port?: string; open?: boolean }): Promise<void> {

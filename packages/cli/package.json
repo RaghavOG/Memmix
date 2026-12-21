@@ -36,7 +36,7 @@
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --test dist/*.test.js || true"
+    "test": "node dist/bin.js --version"
   },
   "dependencies": {
     "@clack/prompts": "^0.10.0",

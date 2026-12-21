@@ -2,14 +2,28 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
 from ..config import get_repo_cache_dir
 from ..types import NormalizedMessage, NormalizedSession
 from .markdown import render_session_markdown
+
+
+def sanitize_device_id(device_id: str | None) -> str:
+    """Make a deviceId safe to use as a single path segment ([A-Za-z0-9._-], max 64, never . or ..)."""
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", str(device_id or ""))[:64]
+    if not safe or safe in (".", ".."):
+        return "_" * max(1, len(safe))
+    return safe
+
+
+def _warn(msg: str) -> None:
+    print(f"memmix: warning: {msg}", file=sys.stderr)
 
 
 class GitHubStorageAdapter:
@@ -20,6 +34,7 @@ class GitHubStorageAdapter:
         self.branch = branch or "main"
         self.token = token
         self.device_id = device_id
+        self.safe_device_id = sanitize_device_id(device_id)
         safe_name = re.sub(r"[^a-z0-9._-]", "__", repo, flags=re.IGNORECASE)
         self.repo_dir = get_repo_cache_dir() / safe_name
         self._sessions: dict[str, NormalizedSession] = {}
@@ -31,12 +46,28 @@ class GitHubStorageAdapter:
             return self.repo if self.repo.endswith(".git") else f"{self.repo}.git"
         return f"https://github.com/{self.repo}.git"
 
-    def _run_git(self, args: list[str], cwd: Path | None = None) -> str:
-        extra: list[str] = []
+    def _git_env(self) -> dict[str, str]:
+        """Pass the auth header through GIT_CONFIG_* env vars so the token never appears in argv."""
+        env = dict(os.environ)
         if self.token:
             basic = base64.b64encode(f"x-access-token:{self.token}".encode("utf-8")).decode("ascii")
-            extra = ["-c", f"http.https://github.com/.extraheader=AUTHORIZATION: basic {basic}"]
-        res = subprocess.run(["git", *extra, *args], cwd=str(cwd or self.repo_dir), capture_output=True, text=True)
+            try:
+                n = int(env.get("GIT_CONFIG_COUNT") or "0")
+            except ValueError:
+                n = 0
+            env[f"GIT_CONFIG_KEY_{n}"] = "http.https://github.com/.extraheader"
+            env[f"GIT_CONFIG_VALUE_{n}"] = f"AUTHORIZATION: basic {basic}"
+            env["GIT_CONFIG_COUNT"] = str(n + 1)
+        return env
+
+    def _run_git(self, args: list[str], cwd: Path | None = None) -> str:
+        res = subprocess.run(
+            ["git", *args],
+            cwd=str(cwd or self.repo_dir),
+            capture_output=True,
+            text=True,
+            env=self._git_env(),
+        )
         if res.returncode != 0:
             raise RuntimeError(res.stderr.strip() or res.stdout.strip() or f"git {' '.join(args)} failed")
         return res.stdout.strip()
@@ -53,7 +84,8 @@ class GitHubStorageAdapter:
             except Exception:
                 try:
                     self._run_git(["clone", remote_url, str(self.repo_dir)], cwd=cache_root)
-                except Exception:
+                except Exception as exc:
+                    _warn(f"could not clone {self.repo}; starting a new local repository instead: {exc}")
                     self._run_git(["init"])
                     self._run_git(["remote", "add", "origin", remote_url])
         else:
@@ -66,8 +98,8 @@ class GitHubStorageAdapter:
                 except Exception:
                     self._run_git(["checkout", "-b", self.branch, f"origin/{self.branch}"])
                 self._run_git(["pull", "--rebase", "origin", self.branch])
-            except Exception:
-                pass
+            except Exception as exc:
+                _warn(f"could not update {self.repo} ({self.branch}) before syncing: {exc}")
 
         try:
             name = self._run_git(["config", "user.name"])
@@ -99,7 +131,7 @@ class GitHubStorageAdapter:
             return
 
         safe_ext = re.sub(r"[^a-z0-9._-]", "_", session.external_id, flags=re.IGNORECASE)
-        rel_dir = f"devices/{session.device_id}/{session.provider}/{safe_ext}"
+        rel_dir = f"devices/{sanitize_device_id(session.device_id)}/{session.provider}/{safe_ext}"
         session_dir = self.repo_dir / rel_dir
         session_dir.mkdir(parents=True, exist_ok=True)
 
@@ -123,7 +155,7 @@ class GitHubStorageAdapter:
     def _update_device_index(self, session: NormalizedSession, rel_dir: str) -> None:
         idx_dir = self.repo_dir / "index" / "devices"
         idx_dir.mkdir(parents=True, exist_ok=True)
-        idx_path = idx_dir / f"{session.device_id}.json"
+        idx_path = idx_dir / f"{sanitize_device_id(session.device_id)}.json"
         existing: list[dict[str, Any]] = []
         if idx_path.exists():
             try:
@@ -159,7 +191,7 @@ class GitHubStorageAdapter:
             return
         self._run_git(["add", "-A"])
         plural = "" if self.synced_count == 1 else "s"
-        self._run_git(["commit", "-m", f"memmix sync: {self.device_id} ({self.synced_count} session{plural})"])
+        self._run_git(["commit", "-m", f"memmix sync: {self.safe_device_id} ({self.synced_count} session{plural})"])
         try:
             self._run_git(["branch", "-M", self.branch])
         except Exception:

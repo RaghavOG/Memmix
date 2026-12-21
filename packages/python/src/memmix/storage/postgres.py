@@ -8,6 +8,24 @@ from urllib.parse import parse_qs, unquote, urlparse
 from ..types import NormalizedMessage, NormalizedSession
 
 
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def resolve_ssl_context(uri: str) -> ssl.SSLContext | None:
+    """TLS by default; off for sslmode=disable or when the host is local / a unix socket."""
+    parsed = urlparse(uri)
+    qs = parse_qs(parsed.query)
+    ssl_mode = (qs.get("sslmode") or [""])[0].lower()
+    if ssl_mode == "disable":
+        return None
+    if ssl_mode in ("require", "verify-ca", "verify-full"):
+        return ssl.create_default_context()
+    host = (qs.get("host") or [""])[0] or (parsed.hostname or "")
+    if not host or host.startswith("/") or host.lower() in _LOCAL_HOSTS:
+        return None
+    return ssl.create_default_context()
+
+
 class PostgresStorageAdapter:
     name = "postgres"
 
@@ -21,18 +39,22 @@ class PostgresStorageAdapter:
 
         parsed = urlparse(self.uri)
         qs = parse_qs(parsed.query)
-        ssl_mode = (qs.get("sslmode") or [""])[0].lower()
-        ssl_ctx = ssl.create_default_context() if ssl_mode in ("require", "verify-ca", "verify-full") else None
-
-        self._conn = pg8000.dbapi.connect(
-            user=unquote(parsed.username or "postgres"),
-            password=unquote(parsed.password or ""),
-            host=parsed.hostname or "localhost",
-            port=parsed.port or 5432,
-            database=(parsed.path or "/postgres").lstrip("/") or "postgres",
-            ssl_context=ssl_ctx,
-            timeout=10,
-        )
+        ssl_ctx = resolve_ssl_context(self.uri)
+        port = parsed.port or 5432
+        socket_dir = (qs.get("host") or [""])[0]
+        conn_kwargs: dict = {
+            "user": unquote(parsed.username or "postgres"),
+            "password": unquote(parsed.password or ""),
+            "port": port,
+            "database": (parsed.path or "/postgres").lstrip("/") or "postgres",
+            "ssl_context": ssl_ctx,
+            "timeout": 10,
+        }
+        if socket_dir.startswith("/"):
+            conn_kwargs["unix_sock"] = f"{socket_dir.rstrip('/')}/.s.PGSQL.{port}"
+        else:
+            conn_kwargs["host"] = parsed.hostname or "localhost"
+        self._conn = pg8000.dbapi.connect(**conn_kwargs)
         cur = self._conn.cursor()
         try:
             for stmt in [
@@ -135,15 +157,30 @@ class PostgresStorageAdapter:
                 ),
             )
             self._conn.commit()
+        except Exception:
+            self._rollback()
+            raise
         finally:
             cur.close()
 
-    def upsert_messages(self, session_id: str, messages: list[NormalizedMessage]) -> None:
-        assert self._conn is not None
-        if not messages:
+    def _rollback(self) -> None:
+        if self._conn is None:
             return
+        try:
+            self._conn.rollback()
+        except Exception:
+            pass
+
+    def upsert_messages(self, session_id: str, messages: list[NormalizedMessage]) -> None:
+        """Replace a session's messages in one transaction.
+
+        Deleting first makes the write safe against both ``id`` and ``(session_id, sequence_index)``
+        conflicts with existing schemas; ON CONFLICT (id) covers ids shared with another session.
+        """
+        assert self._conn is not None
         cur = self._conn.cursor()
         try:
+            cur.execute(f'DELETE FROM "{self.schema}".memmix_messages WHERE session_id = %s', (session_id,))
             for m in messages:
                 cur.execute(
                     f"""
@@ -151,7 +188,10 @@ class PostgresStorageAdapter:
                       id, session_id, sequence_index, parent_id, role, content, thinking, model,
                       input_tokens, output_tokens, cache_read_tokens, tool_calls, created_at
                     ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s)
-                    ON CONFLICT (session_id, sequence_index) DO UPDATE SET
+                    ON CONFLICT (id) DO UPDATE SET
+                      session_id = EXCLUDED.session_id,
+                      sequence_index = EXCLUDED.sequence_index,
+                      parent_id = EXCLUDED.parent_id,
                       role = EXCLUDED.role,
                       content = EXCLUDED.content,
                       thinking = EXCLUDED.thinking,
@@ -159,7 +199,8 @@ class PostgresStorageAdapter:
                       input_tokens = EXCLUDED.input_tokens,
                       output_tokens = EXCLUDED.output_tokens,
                       cache_read_tokens = EXCLUDED.cache_read_tokens,
-                      tool_calls = EXCLUDED.tool_calls
+                      tool_calls = EXCLUDED.tool_calls,
+                      created_at = EXCLUDED.created_at
                     """,
                     (
                         m.id,
@@ -178,6 +219,9 @@ class PostgresStorageAdapter:
                     ),
                 )
             self._conn.commit()
+        except Exception:
+            self._rollback()
+            raise
         finally:
             cur.close()
 
