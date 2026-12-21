@@ -39,7 +39,7 @@
     "test": "node dist/bin.js --version"
   },
   "dependencies": {
-    "@clack/prompts": "^0.10.0",
+    "@clack/prompts": "^1.9.0",
     "chokidar": "^4.0.3",
     "commander": "^13.1.0",
     "mongodb": "^6.15.0",
