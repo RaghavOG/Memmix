@@ -135,3 +135,22 @@ test('redaction stays fast on long pathological words', () => {
     assert.ok(Date.now() - t < 2000, `slow redaction on ${w.slice(0, 12)}...`);
   }
 });
+
+test('redacts CLI flags, quoted assignments and http URL passwords', () => {
+  const v = ['Ab3dEf6h', 'Ij9kLm2n'].join('');
+  for (const s of [`--password ${v}`, `--token=${v}`, `const apiKey = "${v}";`, `https://u:${v}@github.com/x.git`]) {
+    assert.ok(!redactSecrets(s).includes(v), s);
+  }
+});
+
+test('leaves code references and placeholders alone', () => {
+  const code = [
+    'token = getToken(request)',
+    'apiKey: config.apiKey,',
+    'secret: process.env.SECRET',
+    '--password <your-password>',
+    '--token $GITHUB_TOKEN',
+    'https://user:${TOKEN}@github.com/x.git',
+  ].join('\n');
+  assert.equal(redactSecrets(code), code);
+});

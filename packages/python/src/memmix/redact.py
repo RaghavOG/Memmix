@@ -41,6 +41,29 @@ SECRET_RULES: list[tuple[re.Pattern[str], str]] = [
         r"\1[REDACTED:BEARER]",
     ),
     (
+        # Password in an http(s) URL: https://user:password@host
+        re.compile(r"(\bhttps?://[^\s/:@'\"]{0,128}:)(?!\[REDACTED)(?![$<{])[^\s/@'\"]+(@)", re.IGNORECASE),
+        r"\1[REDACTED:PASSWORD]\2",
+    ),
+    (
+        # Command-line flags: --password X, --token=X (value must contain a digit, so placeholders survive)
+        re.compile(
+            r"((?<![A-Za-z0-9-])--(?:password|passwd|token|secret|api-key|client-secret|access-token|auth-token)(?:=|[ \t]+)[\"']?)"
+            r"(?!\[REDACTED)(?![$<{-])(?=[^\s\"']{0,256}\d)[^\s\"']{8,}",
+            re.IGNORECASE,
+        ),
+        r"\1[REDACTED:SECRET]",
+    ),
+    (
+        # Quoted assignments in code, e.g. const apiKey = "..."
+        re.compile(
+            r"(?<![A-Za-z0-9_-])([A-Za-z0-9_-]{0,63}?(?:api[_-]?key|secret[_-]?key|access[_-]?key|private[_-]?key|secret|token|password|passwd|pwd)"
+            r"[ \t]*=[ \t]*)([\"'])(?!\[REDACTED)(?!\$)(?=[^\"'\s]{0,256}\d)[^\"'\s]{8,}\2",
+            re.IGNORECASE,
+        ),
+        r"\1\2[REDACTED:SECRET]\2",
+    ),
+    (
         re.compile(
             r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY-----[\s\S]*?"
             r"(?:-----END (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY-----|$)"
@@ -60,6 +83,7 @@ SECRET_RULES: list[tuple[re.Pattern[str], str]] = [
         re.compile(
             r"^([ \t]*(?:export[ \t]+)?[A-Za-z0-9_]{0,63}(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIAL)[A-Za-z0-9_]{0,63}[ \t]*=[ \t]*)"
             r"(?!\[REDACTED)(?!(?:os\.|process\.env|getenv|lambda\b|None\b|null\b|true\b|false\b|\$\{|\$\())"
+            r"(?!(?:await[ \t]+)?[A-Za-z_][\w.]{0,127}\()(?![A-Za-z_]+(?:\.[A-Za-z_]+)+[;,]?(?:\s|$))"
             r"(?:([\"'])[^\r\n\"']{8,}\2|[^\s\"'#]{8,})",
             re.MULTILINE | re.IGNORECASE,
         ),
@@ -72,6 +96,7 @@ SECRET_RULES: list[tuple[re.Pattern[str], str]] = [
             r"(?<![A-Za-z0-9_-])([\"']?[A-Za-z0-9_-]{0,63}?(?:api[_-]?key|secret[_-]?key|access[_-]?key|private[_-]?key|auth[_-]?token|"
             r"access[_-]?token|refresh[_-]?token|secret|token|password|passwd|pwd|credentials?)[\"']?[ \t]*:[ \t]*)"
             r"(?!\[REDACTED)(?!(?:null|true|false|None)\b)"
+            r"(?!(?:await[ \t]+)?[A-Za-z_][\w.]{0,127}\()(?![A-Za-z_]+(?:\.[A-Za-z_]+)+[;,]?(?:\s|$))"
             r"(?:(?P<dq>\")[^\"\r\n]{8,}\"|(?P<sq>')[^'\r\n]{8,}'|[^\s\"',}\]#]{8,})",
             re.IGNORECASE,
         ),

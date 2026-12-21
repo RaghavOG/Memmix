@@ -7,6 +7,7 @@ import os
 import re
 import stat
 import sys
+import tempfile
 import threading
 from pathlib import Path
 
@@ -202,9 +203,13 @@ def test_serve_artifact_rules(server, env_home):
     outside = env_home.parent / "outside.png"
     outside.write_bytes(b"\x89PNG")
     link = art_dir / "escape.png"
-    os.symlink(outside, link)
     link_json = art_dir / "sneaky.png"
-    os.symlink(js, link_json)
+    try:
+        os.symlink(outside, link)
+        os.symlink(js, link_json)
+        can_symlink = True
+    except OSError:  # Windows without Developer Mode
+        can_symlink = False
 
     from urllib.parse import quote
 
@@ -221,8 +226,9 @@ def test_serve_artifact_rules(server, env_home):
     assert get(svg)[0] == 403
     assert get(secret_png)[0] == 403
     assert get(outside)[0] == 403
-    assert get(link)[0] == 403  # symlink resolved with realpath before containment check
-    assert get(link_json)[0] == 403  # realpath extension is .json
+    if can_symlink:
+        assert get(link)[0] == 403  # symlink resolved with realpath before containment check
+        assert get(link_json)[0] == 403  # realpath extension is .json
     assert get(art_dir / "missing.png")[0] == 404
 
 
@@ -523,8 +529,11 @@ def test_handoff_max_messages_caps_total():
     assert ids == sorted(ids, key=lambda x: [m.id for m in b.messages].index(x))  # original order
 
 
-def test_handoff_include_thinking_and_unknown_target(env_home, tmp_path):
+def test_handoff_include_thinking_and_unknown_target(env_home):
     from memmix.handoff import perform_handoff
+
+    # A short cwd: it is repeated inside the transcript path, which Windows limits to 260 characters.
+    tmp_path = Path(tempfile.mkdtemp())
 
     b = _bundle(3, with_thinking=True)
     res = perform_handoff(b, "claude-code", cwd=str(tmp_path), include_thinking=True)
@@ -932,6 +941,7 @@ def test_open_http_url_validation(monkeypatch):
     from memmix import opener
 
     opened: list = []
+    monkeypatch.setattr(opener.sys, "platform", "linux")
     monkeypatch.setattr(opener.webbrowser, "open", lambda url: opened.append(url) or True)
     assert opener.open_http_url("javascript:alert(1)") is False
     assert opener.open_http_url("file:///etc/passwd") is False
@@ -980,3 +990,35 @@ def test_redaction_stays_fast_on_long_pathological_words():
         t = time.time()
         redact_secrets(w)
         assert time.time() - t < 2.0, w[:12]
+
+
+def test_redacts_flags_quoted_assignments_and_http_urls():
+    from memmix.redact import redact_secrets
+
+    v = "".join(["Ab3dEf6h", "Ij9kLm2n"])
+    for s in [f"--password {v}", f"--token={v}", f'const apiKey = "{v}";', f"https://u:{v}@github.com/x.git"]:
+        assert v not in redact_secrets(s), s
+
+
+def test_redaction_leaves_code_references_alone():
+    from memmix.redact import redact_secrets
+
+    code = "\n".join(
+        [
+            "token = getToken(request)",
+            "apiKey: config.apiKey,",
+            "secret: process.env.SECRET",
+            "--password <your-password>",
+            "--token $GITHUB_TOKEN",
+            "https://user:${TOKEN}@github.com/x.git",
+        ]
+    )
+    assert redact_secrets(code) == code
+
+
+def test_vault_key_with_newline_bytes_is_written_unchanged(env_home, monkeypatch):
+    from memmix import credentials
+
+    monkeypatch.setattr(credentials.os, "urandom", lambda n: b"\n" * n)
+    assert credentials._load_vault_key() == b"\n" * 32
+    assert credentials._load_vault_key(create=False) == b"\n" * 32

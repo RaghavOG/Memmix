@@ -368,7 +368,12 @@ async function checkFollowUp(label, cmdSpec) {
   console.log(`✓ ${label} follow-up prompt shows the new turn in chats`);
 }
 
-await checkFollowUp('Node CLI', nodeBin);
-await checkFollowUp('Python CLI', pyBin);
+if (process.platform === 'win32') {
+  // The stub is a shebang script, which Windows cannot run: `claude` would resolve to the real CLI.
+  console.log('- follow-up checks skipped on Windows');
+} else {
+  await checkFollowUp('Node CLI', nodeBin);
+  await checkFollowUp('Python CLI', pyBin);
+}
 
 fs.rmSync(root, { recursive: true, force: true });

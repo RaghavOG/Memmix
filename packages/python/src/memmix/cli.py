@@ -995,4 +995,8 @@ def help_cmd(ctx: click.Context, command_name: str | None) -> None:
 
 
 def main() -> None:
+    # Redirected output on Windows defaults to cp1252, which cannot print the status symbols.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure") and (stream.encoding or "").lower() != "utf-8":
+            stream.reconfigure(encoding="utf-8", errors="replace")
     cli()

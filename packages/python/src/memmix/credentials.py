@@ -67,7 +67,7 @@ class VaultError(RuntimeError):
 def _write_private_file(path: Path, data: bytes) -> None:
     """Write ``data`` atomically to ``path`` with mode 0600 (open with the mode, then chmod to be sure)."""
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600)
     try:
         os.write(fd, data)
     finally:
@@ -96,7 +96,7 @@ def _load_vault_key(create: bool = True) -> bytes | None:
     _secrets_dir()
     key = os.urandom(32)
     try:
-        fd = os.open(str(kp), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        fd = os.open(str(kp), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
     except FileExistsError:
         return _load_vault_key(create=False)
     try:

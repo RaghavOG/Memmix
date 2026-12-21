@@ -1066,6 +1066,8 @@ def start_local_server(
         def log_message(self, format: str, *args: Any) -> None:
             return
 
+        _body_read = False
+
         def _send_json(self, status: int, data: Any) -> None:
             body = json.dumps(data, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
@@ -1078,6 +1080,30 @@ def start_local_server(
                 self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
+            if status >= 400:
+                self._linger()
+
+        def _linger(self) -> None:
+            """Discard an unread request body after replying.
+
+            Closing a socket with bytes still pending resets the connection (seen on Windows), which
+            can destroy the error response before the client reads it.
+            """
+            if self._body_read:
+                return
+            self._body_read = True
+            try:
+                self.wfile.flush()
+                self.connection.shutdown(socket.SHUT_WR)
+                self.connection.settimeout(0.5)
+                left = IMPORT_BODY_LIMIT
+                while left > 0:
+                    chunk = self.rfile.read1(65536)
+                    if not chunk:
+                        break
+                    left -= len(chunk)
+            except OSError:
+                pass
 
         def _allowed_hosts(self) -> set[str]:
             p = bound["port"]
@@ -1085,6 +1111,7 @@ def start_local_server(
 
         def _guard(self, method: str) -> tuple[str, dict[str, list[str]]]:
             """Host / token / Origin / Content-Type checks shared by every request."""
+            self._body_read = False
             host = self.headers.get("Host") or ""
             if host not in self._allowed_hosts():
                 raise HttpError(403, "Forbidden: unexpected Host header")
@@ -1118,6 +1145,7 @@ def start_local_server(
                 raise HttpError(400, "Invalid Content-Length")
             if length > limit:
                 raise HttpError(413, f"Request body too large (limit {limit} bytes)")
+            self._body_read = True
             return self.rfile.read(length) if length > 0 else b""
 
         def _read_json(self, limit: int = JSON_BODY_LIMIT) -> dict[str, Any]:

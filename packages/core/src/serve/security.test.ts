@@ -83,19 +83,26 @@ test('resolveAllowedArtifactPath serves only raster images inside allowed roots,
     fs.writeFileSync(path.join(secrets, 'k.png'), 'png');
     fs.writeFileSync(path.join(secrets, 'vault.key'), 'k');
     fs.writeFileSync(path.join(outside, 'secret.png'), 'png');
-    fs.symlinkSync(path.join(outside, 'secret.png'), path.join(imports, 'escape.png'));
-    fs.symlinkSync(path.join(secrets, 'vault.key'), path.join(imports, 'key.png'));
-    fs.symlinkSync(path.join(secrets, 'k.png'), path.join(imports, 'secretimg.png'));
+    let canSymlink = true;
+    try {
+      fs.symlinkSync(path.join(outside, 'secret.png'), path.join(imports, 'escape.png'));
+      fs.symlinkSync(path.join(secrets, 'vault.key'), path.join(imports, 'key.png'));
+      fs.symlinkSync(path.join(secrets, 'k.png'), path.join(imports, 'secretimg.png'));
+    } catch {
+      canSymlink = false; // Windows without Developer Mode
+    }
 
-    assert.equal(await index.resolveAllowedArtifactPath(path.join(imports, 'ok.png')), fs.realpathSync(path.join(imports, 'ok.png')));
-    assert.equal(await index.resolveAllowedArtifactPath(path.join(imports, 'OK.PNG')), null, 'missing file');
+    assert.equal(await index.resolveAllowedArtifactPath(path.join(imports, 'ok.png')), fs.realpathSync.native(path.join(imports, 'ok.png')));
+    assert.equal(await index.resolveAllowedArtifactPath(path.join(imports, 'nope.png')), null, 'missing file');
     assert.equal(await index.resolveAllowedArtifactPath(path.join(imports, 'data.json')), null);
     assert.equal(await index.resolveAllowedArtifactPath(path.join(imports, 'pic.svg')), null);
     assert.equal(await index.resolveAllowedArtifactPath(path.join(secrets, 'k.png')), null);
     assert.equal(await index.resolveAllowedArtifactPath(path.join(outside, 'secret.png')), null);
-    assert.equal(await index.resolveAllowedArtifactPath(path.join(imports, 'escape.png')), null, 'symlink out of root');
-    assert.equal(await index.resolveAllowedArtifactPath(path.join(imports, 'key.png')), null, 'symlink to non-image');
-    assert.equal(await index.resolveAllowedArtifactPath(path.join(imports, 'secretimg.png')), null, 'symlink into secrets');
+    if (canSymlink) {
+      assert.equal(await index.resolveAllowedArtifactPath(path.join(imports, 'escape.png')), null, 'symlink out of root');
+      assert.equal(await index.resolveAllowedArtifactPath(path.join(imports, 'key.png')), null, 'symlink to non-image');
+      assert.equal(await index.resolveAllowedArtifactPath(path.join(imports, 'secretimg.png')), null, 'symlink into secrets');
+    }
     assert.equal(await index.resolveAllowedArtifactPath(`${imports}/../../outside/secret.png`), null);
   } finally {
     index.close();

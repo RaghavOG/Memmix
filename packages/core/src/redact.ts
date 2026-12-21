@@ -52,6 +52,19 @@ const SECRET_PATTERNS: Array<{ name: string; regex: RegExp; replacement: Replace
     regex: /(\bx-api-key\s*:\s*)(?!\[REDACTED)[^\s'",;]+/gi,
     replacement: '$1[REDACTED:API_KEY]',
   },
+  // Password in an http(s) URL: https://user:password@host
+  {
+    name: 'http-uri-password',
+    regex: /(\bhttps?:\/\/[^\s/:@'"]{0,128}:)(?!\[REDACTED)(?![$<{])[^\s/@'"]+(@)/gi,
+    replacement: '$1[REDACTED:PASSWORD]$2',
+  },
+  // Command-line flags: --password X, --token=X (value must contain a digit, so placeholders survive)
+  {
+    name: 'cli-flag-secret',
+    regex:
+      /((?<![A-Za-z0-9-])--(?:password|passwd|token|secret|api-key|client-secret|access-token|auth-token)(?:=|[ \t]+)["']?)(?!\[REDACTED)(?![$<{-])(?=[^\s"']{0,256}\d)[^\s"']{8,}/gi,
+    replacement: '$1[REDACTED:SECRET]',
+  },
   // Private keys (also redact an unterminated block to the end of the text)
   {
     name: 'private-key',
@@ -70,8 +83,17 @@ const SECRET_PATTERNS: Array<{ name: string; regex: RegExp; replacement: Replace
   {
     name: 'env-secret',
     regex: /^([ \t]*(?:export[ \t]+)?)([A-Za-z_][A-Za-z0-9_.-]{0,127})([ \t]*=[ \t]*)(['"]?)([^\r\n'"]+?)\4[ \t]*$/gm,
-    replacement: (match: string, lead: string, name: string, eq: string, _q: string, value: string) =>
-      isSecretName(name) && isSecretValue(value, true) ? `${lead}${name}${eq}[REDACTED:ENV_SECRET]` : match,
+    replacement: (match: string, lead: string, name: string, eq: string, q: string, value: string) =>
+      isSecretName(name) && isSecretValue(value, true) && (q !== '' || !isCodeReference(value)) ? `${lead}${name}${eq}[REDACTED:ENV_SECRET]` : match,
+  },
+  // Quoted assignments in code, e.g. const apiKey = "..."
+  {
+    name: 'quoted-assignment',
+    regex: /\b([A-Za-z_][A-Za-z0-9_.-]{0,127})([ \t]*=[ \t]*)(["'])([^"'\s]{8,})\3/g,
+    replacement: (match: string, name: string, eq: string, q: string, value: string) =>
+      isSecretName(name) && /\d/.test(value) && !/^(?:\[REDACTED|\$)/.test(value)
+        ? `${name}${eq}${q}[REDACTED:SECRET]${q}`
+        : match,
   },
   // JSON / YAML forms: "api_key": "...", apiKey: ...
   {
@@ -89,6 +111,7 @@ const SECRET_PATTERNS: Array<{ name: string; regex: RegExp; replacement: Replace
       if (!isSecretName(name)) return match;
       const value = quoted ?? bare ?? '';
       if (!isSecretValue(value, quoted !== undefined)) return match;
+      if (quoted === undefined && isCodeReference(value)) return match;
       const q = q2 ?? '';
       return `${q1}${name}${q1}${sep}${q}[REDACTED:SECRET]${q}`;
     },
@@ -152,6 +175,12 @@ function isSecretName(name: string): boolean {
     if (seg === 'key' && i > 0 && NON_SECRET_KEY_PREFIXES.has(segments[i - 1])) return false;
     return true;
   });
+}
+
+/** True for code such as `getToken(req)` or `config.apiKey`, which names a secret without containing one. */
+function isCodeReference(value: string): boolean {
+  const v = value.trim().replace(/[;,]+$/, '');
+  return /^(?:await )?[A-Za-z_$][\w$.]{0,127}\(.*\)$/.test(v) || /^[A-Za-z_$]+(?:\.[A-Za-z_$]+)+$/.test(v);
 }
 
 /** True when a value looks like a real credential rather than a number, flag, placeholder or plain word. */
