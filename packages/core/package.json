@@ -22,7 +22,7 @@
     "test": "node --test dist/*.test.js dist/*/*.test.js"
   },
   "dependencies": {
-    "mongodb": "^6.15.0",
+    "mongodb": "^8.0.0",
     "pg": "^8.14.1"
   },
   "devDependencies": {
