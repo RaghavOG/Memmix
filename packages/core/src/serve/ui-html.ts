@@ -163,6 +163,7 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         <button class="nav-btn" data-view="analytics"><span>Token &amp; Cost</span></button>
         <button class="nav-btn" data-view="projects"><span>Projects</span><span class="pill" id="badge-projects">0</span></button>
         <button class="nav-btn" data-view="facts"><span>Facts &amp; Fixes</span><span class="pill" id="badge-facts">0</span></button>
+        <button class="nav-btn" data-view="knowledge"><span>Knowledge</span><span class="pill" id="badge-knowledge">0</span></button>
         <button class="nav-btn" data-view="gallery"><span>Artifact Gallery</span><span class="pill" id="badge-gallery">0</span></button>
         <button class="nav-btn" data-view="vault"><span>Vault &amp; Sync</span></button>
         <button class="nav-btn" data-view="settings"><span>Settings</span></button>
@@ -218,7 +219,11 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         gallery: [],
         config: null,
         detail: null,
-        searchResult: null
+        searchResult: null,
+        knowledge: null,
+        knowledgeQuery: '',
+        knowledgeHits: null,
+        knowledgeProject: null
       };
 
       function esc(s) {
@@ -512,6 +517,7 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
 
       function loadAll(opts) {
         var fromSse = opts && opts.fromSse;
+        loadKnowledge();
         var prevDetail = document.querySelector('.sess-detail');
         var prevList = document.querySelector('.sess-list');
         var savedDetailTop = prevDetail ? prevDetail.scrollTop : null;
@@ -565,6 +571,140 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         });
       }
 
+      // Loaded apart from loadAll so a problem here never takes the rest of the dashboard down.
+      function loadKnowledge() {
+        return api('/api/knowledge').then(function (d) {
+          state.knowledge = d;
+          document.getElementById('badge-knowledge').textContent = String(d.pending.length);
+          if (state.view === 'knowledge') render();
+        }).catch(function (err) {
+          state.knowledge = { error: err.message };
+          if (state.view === 'knowledge') render();
+        });
+      }
+
+      function searchKnowledge(q) {
+        state.knowledgeQuery = q.trim();
+        if (!state.knowledgeQuery) {
+          state.knowledgeHits = null;
+          render();
+          return;
+        }
+        api('/api/knowledge/search?q=' + encodeURIComponent(state.knowledgeQuery)).then(function (d) {
+          state.knowledgeHits = d.hits;
+          render();
+        }).catch(function (err) { toast('Search error: ' + err.message); });
+      }
+
+      function decideMemory(id, status) {
+        api('/api/knowledge/memory', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: id, status: status })
+        }).then(function () {
+          toast(status === 'approved' ? 'Memory approved' : 'Memory rejected');
+          return loadKnowledge();
+        }).catch(function (err) { toast('Could not save: ' + err.message); });
+      }
+
+      function indexKnowledgeNow() {
+        api('/api/knowledge/index', { method: 'POST' }).then(function () {
+          toast('Indexing started');
+          return loadKnowledge();
+        }).catch(function (err) { toast('Index failed: ' + err.message); });
+      }
+
+      // Technologies on the left, projects in the middle, approved memories on the right.
+      function knowledgeGraph(k) {
+        var projects = k.projects.filter(function (p) { return p.stack.length || p.memories; }).slice(0, 14);
+        if (!projects.length) return '';
+        var techs = [];
+        projects.forEach(function (p) {
+          p.stack.forEach(function (t) { if (techs.indexOf(t) < 0) techs.push(t); });
+        });
+        techs = techs.slice(0, 18);
+        var names = projects.map(function (p) { return p.project; });
+        var mems = k.approved.filter(function (m) { return names.indexOf(m.project) >= 0; }).slice(0, 18);
+        var rows = Math.max(techs.length, projects.length, mems.length);
+        var h = rows * 30 + 20;
+        function y(i, n) { return (h / n) * (i + 0.5); }
+        function cut(t, n) { return t.length > n ? t.slice(0, n - 1) + '…' : t; }
+        function line(x1, y1, x2, y2, hot) {
+          var mid = (x1 + x2) / 2;
+          return '<path d="M' + x1 + ',' + y1 + ' C' + mid + ',' + y1 + ' ' + mid + ',' + y2 + ' ' + x2 + ',' + y2 + '" fill="none" stroke="' + (hot ? '#f59e0b' : 'var(--border-hi)') + '" stroke-width="' + (hot ? 1.6 : 1) + '"/>';
+        }
+        function node(x, yy, w, label, color, hot, attrs) {
+          return '<g ' + (attrs || '') + '><rect x="' + x + '" y="' + (yy - 11) + '" width="' + w + '" height="22" rx="3" fill="var(--panel-2)" stroke="' + (hot ? '#f59e0b' : color) + '"/>' +
+            '<text x="' + (x + 8) + '" y="' + (yy + 4) + '" font-size="11" fill="var(--text)">' + esc(label) + '</text></g>';
+        }
+        var sel = state.knowledgeProject;
+        var lines = '';
+        var nodes = '';
+        projects.forEach(function (p, i) {
+          var py = y(i, projects.length);
+          var hot = sel === p.project;
+          p.stack.forEach(function (t) {
+            var j = techs.indexOf(t);
+            if (j >= 0) lines += line(150, y(j, techs.length), 300, py, hot);
+          });
+          mems.forEach(function (m, j) {
+            if (m.project === p.project) lines += line(520, py, 660, y(j, mems.length), hot);
+          });
+          var label = cut(p.project.split('/').pop(), 28);
+          nodes += node(300, py, 220, label, '#38bdf8', hot, 'class="card-click" data-action="kb-project" data-id="' + esc(p.project) + '"');
+        });
+        techs.forEach(function (t, i) { nodes += node(20, y(i, techs.length), 130, cut(t, 18), '#22c55e', false); });
+        mems.forEach(function (m, i) {
+          nodes += node(660, y(i, mems.length), 320, cut(m.kind + ': ' + m.text, 48), '#a78bfa', sel === m.project);
+        });
+        return '<div class="card" style="overflow-x:auto;"><div class="row" style="margin-bottom:8px;"><strong style="font-size:13px;">Projects, technologies and decisions</strong><span class="mono" style="font-size:10px; color:var(--dim);">click a project</span></div>' +
+          '<svg viewBox="0 0 1000 ' + h + '" style="width:100%; min-width:760px; height:auto;">' + lines + nodes + '</svg></div>';
+      }
+
+      function memoryCard(m, pending) {
+        return '<div class="card">' +
+          '<div class="row"><span class="pill">' + esc(m.kind.toUpperCase()) + '</span><span class="mono" style="font-size:10px; color:var(--dim);">' + esc(m.project || 'all projects') + '</span></div>' +
+          '<div class="msg-body">' + esc(m.text) + '</div>' +
+          '<div class="mono" style="font-size:10px; color:var(--dim); margin-top:8px;">' + esc(m.origin) + (m.evidence ? ' · ' + esc(m.evidence) : '') + '</div>' +
+          '<div class="row" style="justify-content:flex-start; gap:6px; margin-top:10px;">' +
+            (pending ? '<button class="btn btn-primary" data-action="kb-approve" data-id="' + esc(m.id) + '">Approve</button>' : '') +
+            '<button class="btn" data-action="kb-reject" data-id="' + esc(m.id) + '">' + (pending ? 'Reject' : 'Forget') + '</button>' +
+          '</div>' +
+        '</div>';
+      }
+
+      function renderKnowledge() {
+        var k = state.knowledge;
+        if (!k) return '<div class="card">Loading knowledge base...</div>';
+        if (k.error) return '<div class="card">Knowledge base unavailable: ' + esc(k.error) + '</div>';
+        var counts = Object.keys(k.counts).map(function (key) {
+          return '<span class="pill">' + k.counts[key] + ' ' + esc(key) + '</span>';
+        }).join(' ');
+        var head = '<div class="card"><div class="row">' +
+            '<div>' + (counts || 'Nothing indexed yet.') + '</div>' +
+            '<button class="btn" data-action="kb-index"' + (k.indexing ? ' disabled' : '') + '>' + (k.indexing ? 'Indexing...' : 'Index now') + '</button>' +
+          '</div>' +
+          '<div class="mono" style="font-size:10.5px; color:var(--dim); margin-top:8px;">Last indexed: ' + esc(k.lastIndexedAt ? relTime(k.lastIndexedAt) : 'never') +
+            ' · ' + k.folders.length + ' folder(s) · GitHub ' + (k.github ? 'on' : 'off') + ' · server ' + esc(k.server || 'none') + '</div>' +
+          '<input id="kb-q" placeholder="Search conversations, code, notes, GitHub and memories, then press Enter" value="' + esc(state.knowledgeQuery) + '" style="width:100%; margin-top:10px; padding:8px 10px; background:var(--card-sub); border:1px solid var(--border-hi); color:var(--text);" />' +
+        '</div>';
+        var hits = state.knowledgeHits === null ? '' : '<div class="card">' + (state.knowledgeHits.length ? state.knowledgeHits.map(function (h) {
+          return '<div style="border-bottom:1px solid var(--border); padding:8px 0;">' +
+            '<div class="row"><strong style="font-size:12.5px;">' + esc(h.title) + '</strong><span class="pill">' + esc(h.kind) + '</span></div>' +
+            '<div class="mono" style="font-size:10px; color:var(--dim);">' + esc(h.project || '') + ' ' + esc(h.locator) + '</div>' +
+            '<div style="font-size:12px; color:var(--muted); margin-top:4px; word-break:break-word;">' + esc(h.snippet) + '</div>' +
+          '</div>';
+        }).join('') : 'No matches.') + '</div>';
+        var chosen = k.projects.filter(function (p) { return p.project === state.knowledgeProject; })[0];
+        var detail = !chosen ? '' : '<div class="card"><div class="row"><strong>' + esc(chosen.project) + '</strong>' + (chosen.isPrivate ? '<span class="pill">LOCAL ONLY</span>' : '') + '</div>' +
+          '<div class="mono" style="font-size:11px; color:var(--muted); margin-top:6px;">' + Object.keys(chosen.counts).map(function (key) { return chosen.counts[key] + ' ' + esc(key); }).join(' · ') + '</div>' +
+          '<div style="margin-top:6px;">' + chosen.stack.map(function (t) { return '<span class="pill">' + esc(t) + '</span>'; }).join(' ') + '</div></div>';
+        var waiting = '<div class="row"><strong style="font-size:13px;">Waiting for your approval (' + k.pending.length + ')</strong><span style="font-size:11px; color:var(--dim);">Agents only see what you approve as fact.</span></div>' +
+          (k.pending.length ? '<div class="grid cols-2">' + k.pending.slice(0, 20).map(function (m) { return memoryCard(m, true); }).join('') + '</div>' : '<div class="card">Nothing waiting.</div>');
+        var kept = k.approved.length ? '<strong style="font-size:13px;">Approved (' + k.approved.length + ')</strong><div class="grid cols-2">' + k.approved.slice(0, 30).map(function (m) { return memoryCard(m, false); }).join('') + '</div>' : '';
+        return '<div style="display:flex; flex-direction:column; gap:12px;">' + head + hits + knowledgeGraph(k) + detail + waiting + kept + '</div>';
+      }
+
       function setView(v) {
         state.view = v;
         var titles = {
@@ -574,6 +714,7 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
           analytics: 'Token & Cost Analytics',
           projects: 'Projects & Codebases',
           facts: 'Facts, Decisions & Fixes',
+          knowledge: 'Knowledge Base',
           gallery: 'Artifact & Image Gallery',
           vault: 'Vault, Integrity & Web Import',
           settings: 'Local Settings'
@@ -1224,6 +1365,15 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         else if (state.view === 'projects') c.innerHTML = renderProjects();
         else if (state.view === 'facts') c.innerHTML = renderFacts();
         else if (state.view === 'gallery') c.innerHTML = renderGallery();
+        else if (state.view === 'knowledge') {
+          // Live updates re-render the page; don't steal the cursor from someone typing.
+          var typing = document.activeElement && document.activeElement.id === 'kb-q';
+          c.innerHTML = renderKnowledge();
+          var kq = document.getElementById('kb-q');
+          if (kq && typing) { kq.focus(); kq.setSelectionRange(kq.value.length, kq.value.length); }
+          if (kq) kq.addEventListener('keydown', function (e) { if (e.key === 'Enter') searchKnowledge(e.target.value); });
+          if (kq) kq.addEventListener('input', function (e) { state.knowledgeQuery = e.target.value; });
+        }
         else if (state.view === 'vault') c.innerHTML = renderVault();
         else if (state.view === 'settings') c.innerHTML = renderSettings();
       }
@@ -1385,6 +1535,15 @@ export const LOCAL_UI_HTML = `<!DOCTYPE html>
         var action = el.dataset.action;
         if (action === 'open-sess' && el.dataset.id) {
           window.__openSess(el.dataset.id);
+        } else if (action === 'kb-approve') {
+          decideMemory(el.dataset.id, 'approved');
+        } else if (action === 'kb-reject') {
+          decideMemory(el.dataset.id, 'rejected');
+        } else if (action === 'kb-index') {
+          indexKnowledgeNow();
+        } else if (action === 'kb-project') {
+          state.knowledgeProject = state.knowledgeProject === el.dataset.id ? null : el.dataset.id;
+          render();
         } else if (action === 'set-view' && el.dataset.view) {
           window.__setView(el.dataset.view);
         }

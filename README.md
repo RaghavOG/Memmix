@@ -80,6 +80,14 @@ pnpm dev:web
 
 ---
 
+## Personal knowledge base (MCP)
+
+Let Claude Code, Codex, Cursor and other agents search your past conversations, projects, notes,
+GitHub repositories and approved decisions, on your machine or from a server you run.
+See [docs/knowledge.md](docs/knowledge.md).
+
+---
+
 ## Local Security & Integrity
 
 - **Secret Redaction Before Sync/Import**: Masks API keys (`sk-`, `ghp_`, `github_pat_`, `AIza`, `AKIA`, `hf_`, `npm_`, `pypi-`, `npg_`, `sbp_`), Stripe keys, JWTs, `x-api-key` headers, DB URI passwords, Bearer tokens, private keys, and `.env`/JSON/YAML secrets (including inside tool-call inputs) locally before leaving your laptop.

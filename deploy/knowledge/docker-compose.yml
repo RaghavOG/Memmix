@@ -1,0 +1,33 @@
+# docker compose -f deploy/knowledge/docker-compose.yml up -d --build
+# Both tokens are required: at least 24 characters each, and different.
+services:
+  knowledge:
+    build:
+      context: ../..
+      dockerfile: deploy/knowledge/Dockerfile
+    restart: unless-stopped
+    environment:
+      MEMMIX_KNOWLEDGE_TOKEN: ${MEMMIX_KNOWLEDGE_TOKEN:?set the agent token}
+      MEMMIX_ADMIN_TOKEN: ${MEMMIX_ADMIN_TOKEN:?set the admin token}
+    volumes:
+      - knowledge-data:/data
+    ports:
+      - "127.0.0.1:4546:4546" # this machine only; use the https profile to reach it from elsewhere
+
+  # HTTPS for a public host: set MEMMIX_DOMAIN, point its DNS here, add `--profile https`.
+  https:
+    image: caddy:2
+    profiles: [https]
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${MEMMIX_DOMAIN:-localhost} --to knowledge:4546
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+    depends_on:
+      - knowledge
+
+volumes:
+  knowledge-data:
+  caddy-data:

@@ -6,7 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   ConfigValidationError,
+  getDeviceId,
   importWebHistory,
+  indexKnowledge,
+  knowledgeOverview,
+  KnowledgeStore,
   LOCAL_UI_HTML,
   LocalSessionIndex,
   performHandoff,
@@ -158,6 +162,17 @@ export async function createLocalDashboardServer(opts: { token?: string } = {}) 
       }
     }
   };
+
+  /** Opened per request: agents and the CLI write to the same database. */
+  const withKnowledge = async <T>(fn: (store: KnowledgeStore) => T | Promise<T>): Promise<T> => {
+    const store = await KnowledgeStore.open();
+    try {
+      return await fn(store);
+    } finally {
+      store.close();
+    }
+  };
+  let knowledgeIndexing = false;
 
   let watchTimer: NodeJS.Timeout | undefined;
   const watchDirs = (await index.getWatchRoots()).filter((d) => fs.existsSync(d));
@@ -312,6 +327,48 @@ export async function createLocalDashboardServer(opts: { token?: string } = {}) 
 
       if (req.method === 'GET' && pathname === '/api/facts') {
         sendJson(res, 200, { facts: await index.getFacts() });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/knowledge') {
+        const overview = await withKnowledge(knowledgeOverview);
+        sendJson(res, 200, { ...overview, indexing: knowledgeIndexing });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/knowledge/search') {
+        const q = reqUrl.searchParams.get('q') || '';
+        const hits = await withKnowledge((store) => store.search(q, { limit: 20 }));
+        sendJson(res, 200, { hits });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/knowledge/memory') {
+        const body = await readJsonBody<{ id?: string; status?: string }>(req);
+        const { id, status } = body;
+        if (!id || (status !== 'approved' && status !== 'rejected')) {
+          throw new HttpError(400, 'id and status (approved or rejected) are required');
+        }
+        const device = await getDeviceId();
+        const found = await withKnowledge((store) => (store.getMemory(id) ? store.decide(id, status, device) : null));
+        if (!found) throw new HttpError(404, 'No such memory');
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/knowledge/index') {
+        if (!knowledgeIndexing) {
+          knowledgeIndexing = true;
+          // The first run can take a while; answer now and tell the page when it is done.
+          withKnowledge((store) => indexKnowledge(store))
+            .then((report) => report.errors.forEach((e) => console.error(pc.yellow(`knowledge: ${e}`))))
+            .catch((err) => console.error(pc.red(`knowledge index failed: ${err.message}`)))
+            .finally(() => {
+              knowledgeIndexing = false;
+              broadcastUpdate('knowledge-indexed');
+            });
+        }
+        sendJson(res, 202, { ok: true, indexing: true });
         return;
       }
 

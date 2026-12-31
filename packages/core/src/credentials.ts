@@ -8,7 +8,7 @@ import { ensureMemmixDirs, getMemmixHome } from './config.js';
 
 const execFileAsync = promisify(execFile);
 
-export type SecretKey = 'github_token' | 'mongodb_uri' | 'postgres_uri';
+export type SecretKey = 'github_token' | 'mongodb_uri' | 'postgres_uri' | 'knowledge_admin_token';
 
 const SERVICE_NAME = 'memmix-cli';
 
@@ -277,6 +277,7 @@ export async function getSecret(key: SecretKey): Promise<string | null> {
     github_token: 'MEMMIX_GITHUB_TOKEN',
     mongodb_uri: 'MEMMIX_MONGODB_URI',
     postgres_uri: 'MEMMIX_POSTGRES_URI',
+    knowledge_admin_token: 'MEMMIX_ADMIN_TOKEN',
   };
   const fromEnv = process.env[envMap[key]];
   if (fromEnv) return fromEnv;

@@ -10,3 +10,4 @@ export * from './storage/index.js';
 export * from './types.js';
 export * from './vault/archive.js';
 export * from './vault/fts.js';
+export * from './knowledge/index.js';

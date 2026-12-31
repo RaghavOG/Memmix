@@ -6,6 +6,18 @@ import { runExport } from './commands/export.js';
 import { runHandoff } from './commands/handoff.js';
 import { runImport } from './commands/import.js';
 import { runInit } from './commands/init.js';
+import {
+  runKnowledgeAdd,
+  runKnowledgeConnect,
+  runKnowledgeGithub,
+  runKnowledgeIndex,
+  runKnowledgeMemory,
+  runKnowledgePush,
+  runKnowledgeRemove,
+  runKnowledgeSearch,
+  runKnowledgeSources,
+  runMcp,
+} from './commands/knowledge.js';
 import { runOpen } from './commands/open.js';
 import { runProviders } from './commands/providers.js';
 import { runScan } from './commands/scan.js';
@@ -121,6 +133,63 @@ program
   .description('Show maintainer GitHub and email contact information')
   .option('--json', 'Output JSON')
   .action(runContact);
+
+const knowledge = program
+  .command('knowledge')
+  .alias('kb')
+  .description('Personal knowledge base that AI agents read over MCP (needs Node.js 22.13+)');
+knowledge
+  .command('add <folder>')
+  .description('Index a project folder, a folder of projects, or (with --notes) Markdown notes')
+  .option('--notes', 'Treat it as Markdown or Obsidian notes')
+  .option('--local-only', 'Never push anything from this folder to a server')
+  .action(runKnowledgeAdd);
+knowledge.command('remove <folder>').description('Stop indexing a folder').action(runKnowledgeRemove);
+knowledge
+  .command('github')
+  .description('Index your GitHub repositories (README, description, open issues)')
+  .option('--off', 'Turn GitHub indexing off')
+  .option('--limit <n>', 'Most recently pushed repositories to keep')
+  .option('--include-orgs', 'Also organisation and collaborator repositories')
+  .option('--local-only', 'Never push GitHub documents to a server')
+  .action(runKnowledgeGithub);
+knowledge
+  .command('index')
+  .description('Read conversations, folders and GitHub into the knowledge base')
+  .option('-f, --full', 'Parse everything again')
+  .action(runKnowledgeIndex);
+knowledge.command('sources').description('Show what is indexed').action(runKnowledgeSources);
+knowledge
+  .command('search <query>')
+  .option('-k, --kind <kind>', 'conversation, project, code, note, github or memory')
+  .option('-p, --project <name>', 'Limit to one project')
+  .option('-l, --limit <n>', 'Number of results', '10')
+  .action(runKnowledgeSearch);
+knowledge
+  .command('memory [action] [id]')
+  .description('Review suggested memories: list, review, approve <id>, reject <id>')
+  .option('--remote', 'Work on the server instead of this machine')
+  .action(runKnowledgeMemory);
+knowledge
+  .command('push')
+  .description('Copy this machine\'s knowledge (except local-only) to your server')
+  .option('--url <url>', 'Server address, remembered after the first push')
+  .action(runKnowledgePush);
+knowledge
+  .command('connect')
+  .description('Print the setup lines for Claude Code, Codex and Cursor')
+  .option('--url <url>', 'For a remote server instead of this machine')
+  .action(runKnowledgeConnect);
+
+program
+  .command('mcp')
+  .description('Run the MCP server over stdio (default) or HTTP')
+  .option('--http', 'Serve over HTTP with bearer tokens')
+  .option('-p, --port <port>', 'HTTP port', '4546')
+  .option('--host <host>', 'HTTP bind address', '127.0.0.1')
+  .option('--index', 'With --http, also index this machine\'s sources')
+  .option('--no-index', 'Over stdio, do not index in the background')
+  .action(runMcp);
 
 program.addHelpCommand('help [command]', 'Display help for command');
 
