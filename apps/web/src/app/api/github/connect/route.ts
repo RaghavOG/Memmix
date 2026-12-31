@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
-import { getGitHubAppInstallUrl, isGitHubAppConfigured } from '@/lib/github-app';
+import { getGitHubAppInstallUrl, isGitHubAppConfigured, isOwnershipCheckConfigured } from '@/lib/github-app';
 
 export async function GET(req: Request) {
   const origin = new URL(req.url).origin;
@@ -10,7 +10,7 @@ export async function GET(req: Request) {
     return NextResponse.redirect(`${origin}/login?next=/dashboard`);
   }
 
-  if (!isGitHubAppConfigured()) {
+  if (!isGitHubAppConfigured() || !isOwnershipCheckConfigured()) {
     return NextResponse.redirect(`${origin}/dashboard?github=app_not_configured`);
   }
 

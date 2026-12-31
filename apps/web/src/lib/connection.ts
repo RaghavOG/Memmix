@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { cookies } from 'next/headers';
 import { getCurrentUser } from './auth';
-import { getActiveUserConnection } from './user-connections';
+import { getActiveUserConnection, userHasGitHubInstallation } from './user-connections';
 
 export type ConnectionConfig =
   | { mode: 'local' }
@@ -71,6 +71,11 @@ export async function getActiveConnection(): Promise<ConnectionConfig> {
   const user = await getCurrentUser().catch(() => null);
   if (user) {
     const dbConn = await getActiveUserConnection(user.id).catch(() => null);
+    if (dbConn?.mode === 'github' && dbConn.installationId) {
+      // A saved connection must not outlive the user's verified link to the installation.
+      const owned = await userHasGitHubInstallation(user.id, dbConn.installationId).catch(() => false);
+      if (!owned) return { ...dbConn, installationId: undefined };
+    }
     if (dbConn) return dbConn;
   }
 

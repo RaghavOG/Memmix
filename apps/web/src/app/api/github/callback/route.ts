@@ -1,9 +1,14 @@
+import crypto from 'node:crypto';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
-import { getCurrentUser, recordAuditLog } from '@/lib/auth';
-import { getInstallationMeta, isGitHubAppConfigured, listInstallationRepositories } from '@/lib/github-app';
-import { saveUserGitHubInstallation, userHasGitHubInstallation } from '@/lib/user-connections';
+import { getCurrentUser } from '@/lib/auth';
+import { getUserAuthorizeUrl, isGitHubAppConfigured, isOwnershipCheckConfigured } from '@/lib/github-app';
+import { userHasGitHubInstallation } from '@/lib/user-connections';
 
+/**
+ * The App's Setup URL. `installation_id` here is untrusted input, so nothing is saved:
+ * the user is sent to GitHub to prove ownership, and /api/github/verify does the linking.
+ */
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const origin = url.origin;
@@ -16,40 +21,37 @@ export async function GET(req: Request) {
     return NextResponse.redirect(`${origin}/login?next=/dashboard`);
   }
 
-  if (!isGitHubAppConfigured()) {
+  if (!isGitHubAppConfigured() || !isOwnershipCheckConfigured()) {
     return NextResponse.redirect(`${origin}/dashboard?github=app_not_configured`);
   }
 
   const installationId = installationIdRaw ? Number(installationIdRaw) : NaN;
-  if (!Number.isFinite(installationId) || installationId <= 0) {
+  if (!Number.isSafeInteger(installationId) || installationId <= 0) {
     return NextResponse.redirect(`${origin}/dashboard?github=missing_installation`);
   }
 
-  // Verify CSRF state when starting from /api/github/connect; allow "update" edits if user already owns installation
+  // Repository selection changed on an installation this user has already proven.
+  if (setupAction === 'update' && (await userHasGitHubInstallation(user.id, installationId).catch(() => false))) {
+    return NextResponse.redirect(`${origin}/dashboard?github=connected&installation_id=${installationId}`);
+  }
+
+  // Otherwise the flow must have started from /api/github/connect in this browser.
   const jar = await cookies();
-  const cookieVal = jar.get('memmix_gh_app_state')?.value || '';
-  const [expectedState, expectedUserId] = cookieVal.split(':');
-  const stateValid = Boolean(state && expectedState && state === expectedState && expectedUserId === user.id);
-
-  if (!stateValid) {
-    const alreadyOwned =
-      setupAction === 'update' && (await userHasGitHubInstallation(user.id, installationId).catch(() => false));
-    if (!alreadyOwned) {
-      return NextResponse.redirect(`${origin}/dashboard?github=state_mismatch`);
-    }
+  const [expectedState, expectedUserId] = (jar.get('memmix_gh_app_state')?.value || '').split(':');
+  if (!state || !expectedState || state !== expectedState || expectedUserId !== user.id) {
+    return NextResponse.redirect(`${origin}/dashboard?github=state_mismatch`);
   }
 
-  try {
-    const meta = await getInstallationMeta(installationId);
-    await listInstallationRepositories(installationId);
-    await saveUserGitHubInstallation(user.id, installationId, meta.accountLogin);
-    const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || null;
-    await recordAuditLog(user.id, 'github_app.connected', { installationId, setupAction }, ip);
-
-    const res = NextResponse.redirect(`${origin}/dashboard?github=connected&installation_id=${installationId}`);
-    res.cookies.delete('memmix_gh_app_state');
-    return res;
-  } catch {
-    return NextResponse.redirect(`${origin}/dashboard?github=error`);
-  }
+  const verifyState = crypto.randomBytes(24).toString('hex');
+  const codeVerifier = crypto.randomBytes(32).toString('base64url');
+  const res = NextResponse.redirect(getUserAuthorizeUrl(verifyState, codeVerifier, `${origin}/api/github/verify`));
+  res.cookies.delete('memmix_gh_app_state');
+  res.cookies.set('memmix_gh_verify', `${verifyState}:${user.id}:${installationId}:${codeVerifier}`, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: 600,
+  });
+  return res;
 }
