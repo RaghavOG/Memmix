@@ -42,7 +42,7 @@
     "@clack/prompts": "^0.10.0",
     "chokidar": "^4.0.3",
     "commander": "^13.1.0",
-    "mongodb": "^6.15.0",
+    "mongodb": "^8.0.0",
     "pg": "^8.14.1",
     "picocolors": "^1.1.1"
   },
