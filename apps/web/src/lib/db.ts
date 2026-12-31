@@ -92,6 +92,9 @@ export async function ensurePlatformSchema(): Promise<void> {
         );
 
         CREATE INDEX IF NOT EXISTS idx_platform_gh_install_user ON platform_github_installations(user_id);
+
+        -- Set only after the user proved ownership. Older rows stay NULL and are ignored.
+        ALTER TABLE platform_github_installations ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
       `);
     })().catch((err) => {
       globalForDb.__memmixSchemaReady = undefined;

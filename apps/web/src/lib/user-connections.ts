@@ -159,6 +159,7 @@ export async function deleteUserConnection(userId: string, connectionId: string)
   await getPool().query(`DELETE FROM platform_connections WHERE id = $1 AND user_id = $2`, [connectionId, userId]);
 }
 
+/** Call only after `userOwnsInstallation` returned true. */
 export async function saveUserGitHubInstallation(
   userId: string,
   installationId: number,
@@ -166,10 +167,10 @@ export async function saveUserGitHubInstallation(
 ): Promise<void> {
   await ensurePlatformSchema();
   await getPool().query(
-    `INSERT INTO platform_github_installations (installation_id, user_id, account_login, updated_at)
-     VALUES ($1, $2, $3, NOW())
+    `INSERT INTO platform_github_installations (installation_id, user_id, account_login, updated_at, verified_at)
+     VALUES ($1, $2, $3, NOW(), NOW())
      ON CONFLICT (installation_id)
-     DO UPDATE SET user_id = EXCLUDED.user_id, account_login = COALESCE(EXCLUDED.account_login, platform_github_installations.account_login), updated_at = NOW()`,
+     DO UPDATE SET user_id = EXCLUDED.user_id, account_login = COALESCE(EXCLUDED.account_login, platform_github_installations.account_login), updated_at = NOW(), verified_at = NOW()`,
     [installationId, userId, accountLogin ?? null]
   );
 }
@@ -182,7 +183,7 @@ export async function listUserGitHubInstallations(
   const { rows } = await getPool().query(
     `SELECT installation_id, account_login
      FROM platform_github_installations
-     WHERE user_id = $1
+     WHERE user_id = $1 AND verified_at IS NOT NULL
      ORDER BY updated_at DESC`,
     [userId]
   );
@@ -196,7 +197,7 @@ export async function userHasGitHubInstallation(userId: string, installationId: 
   if (!isPlatformDbConfigured()) return false;
   await ensurePlatformSchema();
   const { rows } = await getPool().query(
-    `SELECT 1 FROM platform_github_installations WHERE user_id = $1 AND installation_id = $2 LIMIT 1`,
+    `SELECT 1 FROM platform_github_installations WHERE user_id = $1 AND installation_id = $2 AND verified_at IS NOT NULL LIMIT 1`,
     [userId, installationId]
   );
   return rows.length > 0;

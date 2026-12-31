@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import type { InstallationAccount } from './github-ownership';
 
 export interface GitHubAppRepo {
   id: number;
@@ -84,11 +85,47 @@ async function githubAppFetch<T>(url: string, init: RequestInit = {}): Promise<T
   return (await res.json()) as T;
 }
 
-export async function getInstallationMeta(installationId: number): Promise<{ accountLogin: string | null }> {
-  const data = await githubAppFetch<{ account?: { login?: string } }>(
+export async function getInstallationAccount(installationId: number): Promise<InstallationAccount> {
+  const data = await githubAppFetch<{ account?: { id?: number; login?: string; type?: string } }>(
     `https://api.github.com/app/installations/${installationId}`
   );
-  return { accountLogin: data.account?.login ?? null };
+  const { id, login, type } = data.account ?? {};
+  if (!id || !login || !type) throw new Error('GitHub installation has no account.');
+  return { id, login, type };
+}
+
+/** Linking a new installation also needs the App's OAuth credentials, to prove who owns it. */
+export function isOwnershipCheckConfigured(): boolean {
+  return Boolean(process.env.GITHUB_APP_CLIENT_ID && process.env.GITHUB_APP_CLIENT_SECRET);
+}
+
+export function getUserAuthorizeUrl(state: string, codeVerifier: string, redirectUri: string): string {
+  const params = new URLSearchParams({
+    client_id: (process.env.GITHUB_APP_CLIENT_ID || '').trim(),
+    redirect_uri: redirectUri,
+    state,
+    code_challenge: crypto.createHash('sha256').update(codeVerifier).digest('base64url'),
+    code_challenge_method: 'S256',
+  });
+  return `https://github.com/login/oauth/authorize?${params.toString()}`;
+}
+
+export async function exchangeUserCode(code: string, codeVerifier: string, redirectUri: string): Promise<string> {
+  const res = await fetch('https://github.com/login/oauth/access_token', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_id: (process.env.GITHUB_APP_CLIENT_ID || '').trim(),
+      client_secret: (process.env.GITHUB_APP_CLIENT_SECRET || '').trim(),
+      code,
+      code_verifier: codeVerifier,
+      redirect_uri: redirectUri,
+    }),
+    cache: 'no-store',
+  });
+  const data = (await res.json()) as { access_token?: string };
+  if (!res.ok || !data.access_token) throw new Error('GitHub user authorization failed.');
+  return data.access_token;
 }
 
 export async function getInstallationAccessToken(installationId: number): Promise<string> {
